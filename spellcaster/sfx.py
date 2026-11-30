@@ -42,12 +42,12 @@ class SpellSoundBank:
         noise = rng.uniform(-1.0, 1.0, t.size)
         self._sounds[GestureType.POINT.value] = self._make_sound((0.6 * sweep + 0.5 * noise) * env, 0.32)
 
-        # Chain Lightning: crisp electric crackle + snap
-        t = np.linspace(0, 0.32, int(sr * 0.32), endpoint=False)
-        env = np.exp(-t * 9.0)
-        crackle = np.sign(np.sin(2 * np.pi * 880 * t + 8 * np.sin(2 * np.pi * 65 * t))) * 0.5
-        spark = rng.uniform(-1.0, 1.0, t.size) * 0.6
-        self._sounds[GestureType.PEACE.value] = self._make_sound((crackle + spark) * env, 0.26)
+        # Chain Lightning: realistic high-voltage Tesla arc snap + sizzling ozone crackle
+        t = np.linspace(0, 0.44, int(sr * 0.44), endpoint=False)
+        snap = np.exp(-t * 36.0) * rng.uniform(-1.0, 1.0, t.size) * 1.15
+        buzz = np.sign(np.sin(2 * np.pi * 120 * t + 6 * np.sin(2 * np.pi * 1900 * t))) * np.exp(-t * 6.5) * 0.38
+        sizzle = rng.uniform(-1.0, 1.0, t.size) * (0.5 + 0.5 * np.sin(2 * np.pi * 42 * t)) * np.exp(-t * 5.5) * 0.45
+        self._sounds[GestureType.PEACE.value] = self._make_sound(snap + buzz + sizzle, 0.34)
 
         # Arcane Shield: warm resonant harmonic chord
         t = np.linspace(0, 0.45, int(sr * 0.45), endpoint=False)
@@ -121,6 +121,35 @@ class SpellSoundBank:
             (np.sin(2 * np.pi * np.cumsum(np.linspace(120, 620, t.size)) / sr) + 0.5 * np.sin(2 * np.pi * 90 * t)) * env,
             0.36,
         )
+
+        # Supernova Star & Solar Spirit Sun: deep stellar implosion -> radiant harmonic detonation
+        t_sn = np.linspace(0, 0.82, int(sr * 0.82), endpoint=False)
+        env_sn = np.where(t_sn < 0.22, t_sn / 0.22, np.exp(-(t_sn - 0.22) * 3.8))
+        stellar = (
+            0.55 * np.sin(2 * np.pi * np.cumsum(np.linspace(440.0, 58.0, t_sn.size)) / sr)
+            + 0.35 * np.sin(2 * np.pi * 587.33 * t_sn) * np.exp(-t_sn * 5.0)
+            + 0.35 * rng.uniform(-1.0, 1.0, t_sn.size) * np.exp(-np.abs(t_sn - 0.24) * 14.0)
+        ) * env_sn
+        self._sounds[GestureType.STAR_PINCH.value] = self._make_sound(stellar, 0.38)
+        self._sounds[GestureType.SOLAR_SPIRIT.value] = self._make_sound(stellar, 0.40)
+
+        # Tesla Ball Lightning: humming 60Hz/240Hz transformer buzz + high-voltage zaps
+        t_tb = np.linspace(0, 0.52, int(sr * 0.52), endpoint=False)
+        hum = (0.5 * np.sin(2 * np.pi * 120 * t_tb) + 0.35 * np.sign(np.sin(2 * np.pi * 480 * t_tb))) * np.sin(np.pi * t_tb / 0.52)
+        zaps = rng.uniform(-1.0, 1.0, t_tb.size) * (np.sin(2 * np.pi * 24 * t_tb) > 0.72) * 0.65
+        self._sounds[GestureType.PINKY_SPARK.value] = self._make_sound(hum + zaps, 0.32)
+
+        # Phantom Glaives: metallic singing blade whoosh
+        t_gl = np.linspace(0, 0.38, int(sr * 0.38), endpoint=False)
+        ring_steel = (np.sin(2 * np.pi * 1480 * t_gl) + 0.6 * np.sin(2 * np.pi * 2210 * t_gl)) * np.exp(-t_gl * 8.5) * 0.4
+        whoosh = rng.uniform(-1.0, 1.0, t_gl.size) * np.sin(np.pi * t_gl / 0.38) * 0.5
+        self._sounds[GestureType.VULCAN_BLADE.value] = self._make_sound(ring_steel + whoosh, 0.30)
+
+        # Crimson Bramble & Emerald Plague Storm
+        t_br = np.linspace(0, 0.46, int(sr * 0.46), endpoint=False)
+        briar = (rng.uniform(-0.8, 0.8, t_br.size) + np.sin(2 * np.pi * np.linspace(180, 95, t_br.size) * t_br)) * np.exp(-t_br * 5.0)
+        self._sounds[GestureType.CLAW_THORN.value] = self._make_sound(briar, 0.30)
+        self._sounds[GestureType.VENOM_MIASMA.value] = self._make_sound(briar * 0.9, 0.32)
 
         # Player damaged thud
         t = np.linspace(0, 0.22, int(sr * 0.22), endpoint=False)

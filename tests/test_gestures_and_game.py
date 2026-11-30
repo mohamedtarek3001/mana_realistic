@@ -71,7 +71,7 @@ def make_hand_landmarks(
 
 
 class TestGestureClassification(unittest.TestCase):
-    def test_all_ten_single_hand_poses_and_six_dual_fusions(self) -> None:
+    def test_all_fourteen_single_hand_poses_and_eight_dual_fusions(self) -> None:
         from spellcaster.spells import resolve_dual_hand_gesture
 
         cases = [
@@ -85,6 +85,9 @@ class TestGestureClassification(unittest.TestCase):
             ((True, False, False, False, False), GestureType.THUMBS_UP, SpellCategory.SUPPORT),
             ((True, False, False, False, True), GestureType.SHAKA, SpellCategory.OFFENSE),
             ((True, True, False, False, True), GestureType.SPIDER, SpellCategory.ULTIMATE),
+            ((False, False, True, True, True), GestureType.STAR_PINCH, SpellCategory.CHARGEABLE),
+            ((False, False, False, False, True), GestureType.PINKY_SPARK, SpellCategory.CHARGEABLE),
+            ((False, False, True, True, False), GestureType.CLAW_THORN, SpellCategory.CROWD_CONTROL),
         ]
         for flags, expected_gesture, expected_category in cases:
             with self.subTest(expected=expected_gesture):
@@ -96,7 +99,17 @@ class TestGestureClassification(unittest.TestCase):
                 self.assertEqual(spec.category, expected_category)
                 self.assertEqual(spec.mana_cost, 0.0)
 
-        # Verify all 6 Two-Handed Fusion combos
+        # Vulcan Split-V (🖖): 4 fingers extended with Index+Middle angled left and Ring+Pinky angled right from MCP
+        vulcan_pts = make_hand_landmarks(True, True, True, True, True)
+        for mcp_i, splay_x in ((5, -18.0), (9, -20.0), (13, 22.0), (17, 20.0)):
+            for step_j, frac in ((1, 0.38), (2, 0.70), (3, 1.0)):
+                px_orig, py_orig = vulcan_pts[mcp_i + step_j]
+                vulcan_pts[mcp_i + step_j] = (px_orig + splay_x * frac, py_orig)
+        v_gest, v_conf, _ = classify_hand_landmarks(vulcan_pts)
+        self.assertEqual(v_gest, GestureType.VULCAN_BLADE)
+        self.assertGreaterEqual(v_conf, 0.88)
+
+        # Verify all 8 Two-Handed Fusion & Chargeable combos
         fusion_pairs = [
             ((GestureType.OPEN_PALM, GestureType.OPEN_PALM), GestureType.DUAL_PALM),
             ((GestureType.FIST, GestureType.FIST), GestureType.DUAL_FIST),
@@ -104,6 +117,8 @@ class TestGestureClassification(unittest.TestCase):
             ((GestureType.POINT, GestureType.OPEN_PALM), GestureType.FIRESTORM_FUSION),
             ((GestureType.HORNS, GestureType.HORNS), GestureType.DUAL_HORNS),
             ((GestureType.SPIDER, GestureType.SPIDER), GestureType.DUAL_SPIDER),
+            ((GestureType.THUMBS_UP, GestureType.THUMBS_UP), GestureType.SOLAR_SPIRIT),
+            ((GestureType.SHAKA, GestureType.SHAKA), GestureType.VENOM_MIASMA),
         ]
         for (g1, g2), expected_fusion in fusion_pairs:
             self.assertEqual(resolve_dual_hand_gesture(g1, g2), expected_fusion)
@@ -349,12 +364,22 @@ class TestDetectorAndGameEngine(unittest.TestCase):
             healed_h = app.world.terrain.get_height_at(tx, ty)
             self.assertGreater(healed_h, crater_h + 0.3, "Nature's Blessing should heal 3D sunken craters")
 
-            # 2. Verify all 16 single-hand & two-hand fusion spells cast & render on OpenGL GPU
+            # 2. Verify all 22 single-hand & two-hand fusion spells + all 8 3D monster archetypes cast & render
+            all_monster_kinds = [
+                "imp",
+                "specter",
+                "golem",
+                "beholder",
+                "dark_knight",
+                "frost_wyvern",
+                "necromancer",
+                "goblin_bomber",
+            ]
             fake_pip = np.zeros((165, 260, 3), dtype=np.uint8)
             for idx, (gesture, spec) in enumerate(SPELLS_BY_GESTURE.items()):
                 app.reset_game()
                 app.hp = 60.0
-                kind = ["imp", "specter", "golem", "beholder"][idx % 4]
+                kind = all_monster_kinds[idx % len(all_monster_kinds)]
                 m = Monster3DActor(
                     parent=app.monsters_root,
                     kind=kind,
@@ -369,13 +394,13 @@ class TestDetectorAndGameEngine(unittest.TestCase):
                 app.monsters.append(m)
 
                 cast_res = None
-                for _ in range(14):
+                for _ in range(10):
                     res = app.step(
                         0.05,
                         active_gesture=gesture,
                         target_norm_aim=(0.5, 0.65),
-                        hand_velocity=(1.1, 0.0),
-                        hand_speed=1.1,
+                        hand_velocity=(0.5, 0.0),
+                        hand_speed=0.5,
                         preview_rgb=fake_pip,
                         camera_active=True,
                     )
@@ -383,14 +408,52 @@ class TestDetectorAndGameEngine(unittest.TestCase):
                         cast_res = res
                         break
 
+                # Chargeable spells unleash upon pose release (or kinetic flick / Critical Mass)
+                if cast_res is None and spec.is_chargeable:
+                    self.assertFalse(app.mage_rig.charge_star_pivot.isHidden(), "3D Charge Star should appear while holding")
+                    cast_res = app.step(0.05, active_gesture=GestureType.NONE, target_norm_aim=(0.5, 0.65))
+
                 self.assertEqual(cast_res, spec, f"Panda3D failed to cast {gesture}")
-                for _ in range(12):
-                    app.step(0.06, GestureType.NONE, (0.5, 0.65))
+                for _ in range(10):
+                    app.step(0.06, active_gesture=GestureType.NONE, target_norm_aim=(0.5, 0.65))
                 app.base.graphicsEngine.renderFrame()
 
-            # 3. Verify Spell Manual OpenGL overlay renders cleanly
+            # 2b. Verify live 3D fractal electricity + Tesla Pylon conduction + Goblin Bomber keg blast
+            app.reset_game()
+            pylons = [p for p in app.world.props if p.kind == "tesla_pylon"]
+            self.assertGreaterEqual(len(pylons), 2, "World should include roadside conductive Tesla Pylons")
+            py = pylons[0]
+            knight = Monster3DActor(app.monsters_root, "dark_knight", "Knight", py.x + 2.0, py.y, 120.0, 0.0, 12.0, 150)
+            bomber = Monster3DActor(app.monsters_root, "goblin_bomber", "Bomber", py.x - 2.0, py.y, 20.0, 0.0, 15.0, 120)
+            app.monsters = [knight, bomber]
+            app._apply_3d_environmental_effect(GestureType.PEACE, py.x, py.y, radius=10.0)
+            self.assertGreater(py.electrified_timer, 0.0, "Lightning should energize Tesla Pylon")
+            app._damage_monster_3d(bomber, 40.0, (255, 160, 40), element_tag="fire")
+            self.assertLess(knight.hp, 120.0, "Exploding Goblin Bomber keg should blast nearby Dark Knight")
+            app.step(0.05, GestureType.PEACE, (0.5, 0.65))
+            self.assertGreater(app.vfx.electricity._geom_node.getNumGeoms(), 0, "Fractal 3D electricity Geom should be active")
+
+            # 3. Verify Tier III Overcharged Supernova Star critical-mass auto-detonation (>2.3x scale)
+            app.reset_game()
+            boss = Monster3DActor(app.monsters_root, "golem", "Boss Golem", 0.0, 38.0, 400.0, 0.0, 15.0, 300)
+            app.monsters.append(boss)
+            sn_cast = None
+            for _ in range(42):
+                r = app.step(0.05, GestureType.STAR_PINCH, (0.5, 0.65), (0.1, 0.0), 0.1)
+                if r is not None:
+                    sn_cast = r
+                    break
+            self.assertEqual(sn_cast, SPELLS_BY_GESTURE[GestureType.STAR_PINCH])
+            self.assertIn("TIER 3 OVERCHARGE", app.banner_text)
+            for _ in range(15):
+                app.step(0.06, GestureType.NONE, (0.5, 0.65))
+            self.assertLess(boss.hp, 200.0, "Overcharged Supernova Star should deal massive >200 Tier-3 damage")
+
+            # 4. Verify Spell Manual OpenGL overlay renders cleanly across all 4 tabs
             app.manual.toggle()
-            app.step(0.03, GestureType.DUAL_SPIDER, (0.5, 0.5), preview_rgb=fake_pip, camera_active=True)
+            for t_i in range(4):
+                app.manual.tab_index = t_i
+                app.step(0.03, GestureType.STAR_PINCH, (0.5, 0.5), preview_rgb=fake_pip, camera_active=True)
             app.base.graphicsEngine.renderFrame()
         finally:
             app.destroy()

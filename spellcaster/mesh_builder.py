@@ -22,28 +22,32 @@ RGBA = Tuple[float, float, float, float]
 def make_sphere_node(
     name: str,
     radius: float = 1.0,
-    rings: int = 12,
-    slices: int = 16,
+    rings: int = 18,
+    slices: int = 24,
     color: RGBA = (1.0, 1.0, 1.0, 1.0),
 ) -> NodePath:
-    """Create a smooth-shaded 3D UV sphere NodePath with normals and vertex colors."""
-    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
+    """Create a smooth-shaded HD UV sphere NodePath with normals, vertex colors, and UVs."""
+    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4t2(), Geom.UHStatic)
     vdata.setNumRows((rings + 1) * (slices + 1))
     vw = GeomVertexWriter(vdata, "vertex")
     nw = GeomVertexWriter(vdata, "normal")
     cw = GeomVertexWriter(vdata, "color")
+    tw = GeomVertexWriter(vdata, "texcoord")
 
     for r in range(rings + 1):
-        phi = math.pi * r / rings
+        v = r / rings
+        phi = math.pi * v
         sin_p, cos_p = math.sin(phi), math.cos(phi)
         for s in range(slices + 1):
-            theta = 2.0 * math.pi * s / slices
+            u = s / slices
+            theta = 2.0 * math.pi * u
             nx = sin_p * math.cos(theta)
             ny = sin_p * math.sin(theta)
             nz = cos_p
             vw.addData3(nx * radius, ny * radius, nz * radius)
             nw.addData3(nx, ny, nz)
             cw.addData4(*color)
+            tw.addData2(u * 2.0, v * 2.0)
 
     tris = GeomTriangles(Geom.UHStatic)
     stride = slices + 1
@@ -71,19 +75,22 @@ def make_cylinder_node(
     r_bottom: float = 0.5,
     r_top: float = 0.5,
     height: float = 2.0,
-    slices: int = 14,
+    slices: int = 20,
     color: RGBA = (1.0, 1.0, 1.0, 1.0),
     capped: bool = True,
 ) -> NodePath:
-    """Create a 3D cylinder or cone (set `r_top=0.0` for cone) from z=0 to z=height."""
-    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
+    """Create a 3D UV-mapped cylinder or cone (set `r_top=0.0` for cone) from z=0 to z=height."""
+    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4t2(), Geom.UHStatic)
     vw = GeomVertexWriter(vdata, "vertex")
     nw = GeomVertexWriter(vdata, "normal")
     cw = GeomVertexWriter(vdata, "color")
+    tw = GeomVertexWriter(vdata, "texcoord")
     tris = GeomTriangles(Geom.UHStatic)
 
     slope_z = (r_bottom - r_top) / max(1e-4, height)
+    v_scale = max(1.0, height * 0.45)
     for s in range(slices + 1):
+        u = (s / slices) * 2.0
         ang = 2.0 * math.pi * s / slices
         ca, sa = math.cos(ang), math.sin(ang)
         nvec = Vec3(ca, sa, slope_z)
@@ -91,9 +98,11 @@ def make_cylinder_node(
         vw.addData3(ca * r_bottom, sa * r_bottom, 0.0)
         nw.addData3(nvec)
         cw.addData4(*color)
+        tw.addData2(u, 0.0)
         vw.addData3(ca * r_top, sa * r_top, height)
         nw.addData3(nvec)
         cw.addData4(*color)
+        tw.addData2(u, v_scale)
 
     for s in range(slices):
         b0 = s * 2
@@ -108,11 +117,14 @@ def make_cylinder_node(
         vw.addData3(0.0, 0.0, height)
         nw.addData3(0.0, 0.0, 1.0)
         cw.addData4(*color)
+        tw.addData2(0.5, 0.5)
         for s in range(slices + 1):
             ang = 2.0 * math.pi * s / slices
-            vw.addData3(math.cos(ang) * r_top, math.sin(ang) * r_top, height)
+            ca, sa = math.cos(ang), math.sin(ang)
+            vw.addData3(ca * r_top, sa * r_top, height)
             nw.addData3(0.0, 0.0, 1.0)
             cw.addData4(*color)
+            tw.addData2(0.5 + ca * 0.5, 0.5 + sa * 0.5)
         for s in range(slices):
             tris.addVertices(center_idx, center_idx + 1 + s, center_idx + 2 + s)
 
@@ -133,29 +145,33 @@ def make_box_node(
     sz: float = 1.0,
     color: RGBA = (1.0, 1.0, 1.0, 1.0),
 ) -> NodePath:
-    """Create a flat-shaded 3D box centered on X/Y and spanning z=[0..sz]."""
+    """Create a UV-mapped 3D box centered on X/Y and spanning z=[0..sz]."""
     hx, hy = sx * 0.5, sy * 0.5
     faces = [
-        # normal, 4 corners CCW
-        ((0, -1, 0), [(-hx, -hy, 0), (hx, -hy, 0), (hx, -hy, sz), (-hx, -hy, sz)]),
-        ((0, 1, 0), [(hx, hy, 0), (-hx, hy, 0), (-hx, hy, sz), (hx, hy, sz)]),
-        ((-1, 0, 0), [(-hx, hy, 0), (-hx, -hy, 0), (-hx, -hy, sz), (-hx, hy, sz)]),
-        ((1, 0, 0), [(hx, -hy, 0), (hx, hy, 0), (hx, hy, sz), (hx, -hy, sz)]),
-        ((0, 0, 1), [(-hx, -hy, sz), (hx, -hy, sz), (hx, hy, sz), (-hx, hy, sz)]),
-        ((0, 0, -1), [(-hx, hy, 0), (hx, hy, 0), (hx, -hy, 0), (-hx, -hy, 0)]),
+        ((0, -1, 0), sx, sz, [(-hx, -hy, 0), (hx, -hy, 0), (hx, -hy, sz), (-hx, -hy, sz)]),
+        ((0, 1, 0), sx, sz, [(hx, hy, 0), (-hx, hy, 0), (-hx, hy, sz), (hx, hy, sz)]),
+        ((-1, 0, 0), sy, sz, [(-hx, hy, 0), (-hx, -hy, 0), (-hx, -hy, sz), (-hx, hy, sz)]),
+        ((1, 0, 0), sy, sz, [(hx, -hy, 0), (hx, hy, 0), (hx, hy, sz), (hx, -hy, sz)]),
+        ((0, 0, 1), sx, sy, [(-hx, -hy, sz), (hx, -hy, sz), (hx, hy, sz), (-hx, hy, sz)]),
+        ((0, 0, -1), sx, sy, [(-hx, hy, 0), (hx, hy, 0), (hx, -hy, 0), (-hx, -hy, 0)]),
     ]
-    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
+    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4t2(), Geom.UHStatic)
     vw = GeomVertexWriter(vdata, "vertex")
     nw = GeomVertexWriter(vdata, "normal")
     cw = GeomVertexWriter(vdata, "color")
+    tw = GeomVertexWriter(vdata, "texcoord")
     tris = GeomTriangles(Geom.UHStatic)
 
+    uv_quad = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     idx = 0
-    for norm, corners in faces:
-        for cx, cy, cz in corners:
+    for norm, us, vs, corners in faces:
+        u_rep = max(0.5, us * 0.35)
+        v_rep = max(0.5, vs * 0.35)
+        for (cx, cy, cz), (uu, vv) in zip(corners, uv_quad):
             vw.addData3(cx, cy, cz)
             nw.addData3(*norm)
             cw.addData4(*color)
+            tw.addData2(uu * u_rep, vv * v_rep)
         tris.addVertices(idx, idx + 1, idx + 2)
         tris.addVertices(idx, idx + 2, idx + 3)
         idx += 4
@@ -223,10 +239,10 @@ class DeformableHighlandTerrain:
 
     def __init__(
         self,
-        nx: int = 84,
-        ny: int = 96,
-        width_x: float = 96.0,
-        length_y: float = 138.0,
+        nx: int = 108,
+        ny: int = 124,
+        width_x: float = 104.0,
+        length_y: float = 142.0,
         y_start: float = -4.0,
     ) -> None:
         self.nx = nx
@@ -242,7 +258,7 @@ class DeformableHighlandTerrain:
         self._base_colors: List[RGBA] = [(0.3, 0.6, 0.25, 1.0)] * (nx * ny)
         self._cur_colors: List[RGBA] = [(0.3, 0.6, 0.25, 1.0)] * (nx * ny)
 
-        self.vdata = GeomVertexData("highland_terrain", GeomVertexFormat.getV3n3c4(), Geom.UHDynamic)
+        self.vdata = GeomVertexData("highland_terrain", GeomVertexFormat.getV3n3c4t2(), Geom.UHDynamic)
         self.vdata.setNumRows(nx * ny)
         self.node_path = self._build_mesh()
 
@@ -312,6 +328,7 @@ class DeformableHighlandTerrain:
         vw = GeomVertexWriter(self.vdata, "vertex")
         nw = GeomVertexWriter(self.vdata, "normal")
         cw = GeomVertexWriter(self.vdata, "color")
+        tw = GeomVertexWriter(self.vdata, "texcoord")
 
         for iy in range(self.ny):
             wy = self._grid_y(iy)
@@ -327,6 +344,7 @@ class DeformableHighlandTerrain:
                 vw.addData3(wx, wy, h)
                 nw.addData3(0.0, 0.0, 1.0)
                 cw.addData4(*col)
+                tw.addData2(wx * 0.28, wy * 0.28)
 
         self._recompute_normals_range(0, self.nx - 1, 0, self.ny - 1)
 

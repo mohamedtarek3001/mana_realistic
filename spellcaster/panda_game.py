@@ -24,6 +24,7 @@ from panda3d.core import (
 import pygame
 
 from spellcaster.camera_worker import CameraGestureWorker
+from spellcaster.electricity_vfx import BoltPath3D
 from spellcaster.fp_renderer import RGB, bgr_to_rgb, clamp_rgb
 from spellcaster.gesture_detector import HandDetection
 from spellcaster.mesh_builder import make_ring_disc_node
@@ -50,12 +51,18 @@ PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
     "8": GestureType.L_SIGN,
     "9": GestureType.THREE_FINGERS,
     "0": GestureType.SHAKA,
+    "e": GestureType.STAR_PINCH,
+    "k": GestureType.PINKY_SPARK,
+    "t": GestureType.VULCAN_BLADE,
+    "y": GestureType.CLAW_THORN,
     "z": GestureType.DUAL_PALM,
     "x": GestureType.DUAL_FIST,
     "v": GestureType.DUAL_PEACE,
     "b": GestureType.FIRESTORM_FUSION,
     "n": GestureType.DUAL_HORNS,
     "g": GestureType.DUAL_SPIDER,
+    "f": GestureType.SOLAR_SPIRIT,
+    "u": GestureType.VENOM_MIASMA,
 }
 
 
@@ -78,16 +85,18 @@ class Panda3DMageDuelApp:
 
     def __init__(
         self,
-        width: int = 1280,
-        height: int = 720,
+        width: int = 1600,
+        height: int = 900,
         camera_index: int = 0,
         force_demo: bool = False,
         headless: bool = False,
         enable_audio: bool = True,
+        enable_bloom: bool = True,
     ) -> None:
         self.width = width
         self.height = height
         self.headless = headless
+        self.is_fullscreen = False
         self.rng = random.Random(42)
 
         if headless:
@@ -96,21 +105,38 @@ class Panda3DMageDuelApp:
             loadPrcFileData(
                 "",
                 f"win-size {width} {height}\n"
-                "window-title Arcane Hand Caster 3D - Medieval Highland Edition\n"
+                "window-title Arcane Hand Caster 3D HD - Medieval Highland Edition\n"
                 "framebuffer-multisample 1\n"
-                "multisamples 4\n"
+                "multisamples 8\n"
                 "sync-video true\n"
                 "audio-library-name null",
             )
 
+        from direct.filter.CommonFilters import CommonFilters
         from direct.showbase.ShowBase import ShowBase
 
         self.base = ShowBase()
         self.base.disableMouse()
         self.base.setBackgroundColor(0.28, 0.62, 0.94, 1.0)
-        self.base.camLens.setFov(66.0)
-        self.base.camLens.setNearFar(0.30, 340.0)
+        self.base.camLens.setFov(68.0)
+        self.base.camLens.setNearFar(0.30, 360.0)
         self.base.camera.setPos(0.0, 0.0, 4.4)
+
+        # Enable subtle GPU HDR-style Bloom post-processing for natural spell glow without blowing out!
+        self.filters: Optional[CommonFilters] = None
+        if enable_bloom:
+            try:
+                self.filters = CommonFilters(self.base.win, self.base.cam)
+                self.filters.setBloom(
+                    blend=(0.30, 0.35, 0.25, 0.0),
+                    mintrigger=0.88,
+                    maxtrigger=1.0,
+                    desat=0.0,
+                    intensity=0.48,
+                    size="medium",
+                )
+            except Exception:
+                self.filters = None
 
         # Initialize Pygame font/surface engine for crisp anti-aliased HUD & Illustrated Spell Manual
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy" if headless else os.environ.get("SDL_VIDEODRIVER", ""))
@@ -126,8 +152,8 @@ class Panda3DMageDuelApp:
         self.manual_btn_rect = pygame.Rect(30, 54, 224, 26)
         self._setup_hud_overlay_card()
 
-        # Build 3D World, First-Person 3D Mage Rig, 3D Aim Rune, and 3D Spell VFX Manager
-        self.world = MedievalHighlandWorld3D(self.base.render, rng_seed=42)
+        # Build HD 3D World (with 2048x2048 shadows), First-Person 3D Mage Rig, 3D Aim Rune, and GLSL Spell VFX
+        self.world = MedievalHighlandWorld3D(self.base.render, rng_seed=42, enable_shadows=(not headless))
         self.mage_rig = FirstPersonMageRig3D(self.base.camera, self.base.render)
         self.vfx = SpellVFXManager3D(self.base.render)
         self.monsters_root = self.base.render.attachNewNode("monsters_3d_root")
@@ -183,6 +209,7 @@ class Panda3DMageDuelApp:
         self.base.accept("r", self.reset_game)
         self.base.accept("c", self._toggle_pip)
         self.base.accept("h", self._toggle_hotbar)
+        self.base.accept("f11", self._toggle_fullscreen)
         self.base.accept("arrow_up", self._manual_nav, [pygame.K_UP])
         self.base.accept("arrow_down", self._manual_nav, [pygame.K_DOWN])
         self.base.accept("arrow_left", self._manual_nav, [pygame.K_LEFT])
@@ -215,6 +242,14 @@ class Panda3DMageDuelApp:
 
     def _toggle_hotbar(self) -> None:
         self.show_hotbar = not self.show_hotbar
+
+    def _toggle_fullscreen(self) -> None:
+        if self.headless:
+            return
+        self.is_fullscreen = not self.is_fullscreen
+        wp = WindowProperties()
+        wp.setFullscreen(self.is_fullscreen)
+        self.base.win.requestProperties(wp)
 
     def _manual_nav(self, pg_key: int) -> None:
         if not self.manual.is_open:
@@ -284,7 +319,21 @@ class Panda3DMageDuelApp:
         sp = SPELLS_BY_GESTURE.get(gesture)
         if sp is None or gesture != self.charging_gesture:
             return 0.0
-        return max(0.0, min(1.0, self.charge_elapsed / max(0.05, sp.charge_time)))
+        denom = sp.max_charge_time if sp.is_chargeable else sp.charge_time
+        return max(0.0, min(1.0, self.charge_elapsed / max(0.05, denom)))
+
+    @staticmethod
+    def compute_charge_tier_and_scale(sp: SpellSpec, elapsed: float) -> Tuple[int, float, str]:
+        """Compute `(tier_1_to_3, power_scale, tier_title)` for a charged spell."""
+        if not sp.is_chargeable:
+            return 1, 1.0, sp.spell_name
+        frac = max(0.0, min(1.0, elapsed / max(0.1, sp.max_charge_time)))
+        t1, t2, t3 = sp.tier_names if any(sp.tier_names) else (sp.spell_name, f"Greater {sp.spell_name}", f"Overcharged {sp.spell_name}")
+        if frac >= 0.82:
+            return 3, 2.35 + (frac - 0.82) * 2.2, t3
+        if frac >= 0.44:
+            return 2, 1.55 + (frac - 0.44) * 1.4, t2
+        return 1, 1.0 + max(0.0, frac - 0.12) * 0.8, t1
 
     def aim_world_point(self) -> Vec3:
         """Map normalized 2D pointer `(smooth_aim_norm)` onto the 3D Highland Valley surface."""
@@ -318,9 +367,9 @@ class Panda3DMageDuelApp:
             return best_m, None
 
         best_b: Optional[WorldProp3D] = None
-        best_bd = 6.5
+        best_bd = 6.8
         for p in self.world.props:
-            if p.kind == "powder_barrel" and not p.destroyed:
+            if p.kind in ("powder_barrel", "tesla_pylon") and not p.destroyed:
                 d = math.hypot(p.x - aim_w.x, (p.y - aim_w.y) * 0.7)
                 if d < best_bd:
                     best_bd = d
@@ -410,8 +459,8 @@ class Panda3DMageDuelApp:
 
         cast_spec = self._update_charging_unlimited(dt, active_gesture)
         self._update_spawning_3d(dt)
-        self._update_active_void_pull(dt)
-        self.vfx.update(dt, self.time_sec)
+        ambient_bolts = self._update_active_field_spells_and_electricity(dt, active_gesture, charge_ratio)
+        self.vfx.update(dt, self.time_sec, ambient_bolts=ambient_bolts)
 
         burned_props = self.world.update(dt, self.time_sec)
         for bp in burned_props:
@@ -504,37 +553,94 @@ class Panda3DMageDuelApp:
         self.pointer_trail.append((px, py, self.current_hand_speed))
 
     def _update_charging_unlimited(self, dt: float, gesture: GestureType) -> Optional[SpellSpec]:
+        prev_sp = SPELLS_BY_GESTURE.get(self.charging_gesture)
+
+        # 1. Release-to-Unleash: if player was charging a Chargeable Spell past min charge_time and released/changed pose!
+        if (
+            prev_sp is not None
+            and prev_sp.is_chargeable
+            and gesture != self.charging_gesture
+            and self.charge_elapsed >= prev_sp.charge_time
+            and self.cooldowns[prev_sp.gesture] <= 0.0
+        ):
+            tier, p_scale, tier_title = self.compute_charge_tier_and_scale(prev_sp, self.charge_elapsed)
+            self.charging_gesture = GestureType.NONE
+            self.charge_elapsed = 0.0
+            self._cast_spell_3d(prev_sp, power_scale=p_scale, tier=tier, override_title=tier_title)
+            return prev_sp
+
         sp = SPELLS_BY_GESTURE.get(gesture)
         if sp is None:
             self.charging_gesture = GestureType.NONE
             self.charge_elapsed = 0.0
             return None
+
         if gesture != self.charging_gesture:
             self.charging_gesture = gesture
             self.charge_elapsed = 0.0
+
         if self.cooldowns[gesture] > 0.0:
             self.charge_elapsed = max(0.0, self.charge_elapsed - dt * 0.6)
             return None
 
         self.charge_elapsed += dt
+
+        if sp.is_chargeable:
+            # Emit swirling coronal energy motes & camera rumble as the 3D Star swells!
+            ratio = self.get_charge_ratio(gesture)
+            if ratio > 0.35 and self.rng.random() < (0.35 + ratio * 0.55):
+                c_rgba = bgr_to_rgba(sp.color_bgr, 0.85)
+                self.vfx.particles.emit_burst(
+                    self.staff_crystal_world,
+                    c_rgba,
+                    count=1 + int(ratio * 2),
+                    speed=3.5 + ratio * 5.0,
+                    start_scale=0.35 + ratio * 0.65,
+                    end_scale=0.12,
+                    life_range=(0.15, 0.32),
+                    upward_bias=0.8,
+                )
+            if ratio > 0.55:
+                self.screen_shake = max(self.screen_shake, (ratio - 0.50) * 5.5)
+
+            # Kinetic Flick-to-Throw OR 100% Critical Mass Overcharge Auto-Unleash!
+            flick_throw = self.current_hand_speed >= 1.35 and self.charge_elapsed >= sp.charge_time * 1.45
+            critical_mass = self.charge_elapsed >= sp.max_charge_time
+            if flick_throw or critical_mass:
+                tier, p_scale, tier_title = self.compute_charge_tier_and_scale(sp, self.charge_elapsed)
+                self.charge_elapsed = 0.0
+                self._cast_spell_3d(sp, power_scale=p_scale, tier=tier, override_title=tier_title)
+                return sp
+            return None
+
+        # Instant tactical spells fire immediately upon reaching charge_time
         if self.charge_elapsed >= sp.charge_time:
             self.charge_elapsed = 0.0
-            self._cast_spell_3d(sp)
+            self._cast_spell_3d(sp, power_scale=1.0, tier=1, override_title=sp.spell_name)
             return sp
         return None
 
-    def _cast_spell_3d(self, spell: SpellSpec) -> None:
+    def _cast_spell_3d(
+        self,
+        spell: SpellSpec,
+        power_scale: float = 1.0,
+        tier: int = 1,
+        override_title: str = "",
+    ) -> None:
         self.cooldowns[spell.gesture] = spell.cooldown
         self.cast_recoil = 1.0
         self.sfx.play_spell(spell.gesture)
 
         kinetic_mult = 1.0 + min(0.30, max(0.0, self.current_hand_speed - 0.75) * 0.22)
-        eff_dmg = spell.damage * kinetic_mult
+        eff_dmg = spell.damage * kinetic_mult * power_scale
         spell_rgb = bgr_to_rgb(spell.color_bgr)
-        k_tag = "  [KINETIC SLING!]" if kinetic_mult >= 1.12 else ""
-        self.banner_text = f"{spell.spell_name.upper()}  [{spell.category.value}]{k_tag}"
-        self.banner_color = spell_rgb
-        self.banner_timer = 1.2
+
+        disp_name = (override_title or spell.spell_name).upper()
+        tier_badge = f"  [TIER {tier} OVERCHARGE!]" if tier >= 3 else (f"  [TIER {tier} CHARGED]" if tier == 2 else "")
+        k_tag = "  [KINETIC!]" if kinetic_mult >= 1.12 else ""
+        self.banner_text = f"{disp_name}  [{spell.category.value}]{tier_badge}{k_tag}"
+        self.banner_color = (255, 240, 140) if tier >= 3 else spell_rgb
+        self.banner_timer = 1.45 if tier >= 2 else 1.2
 
         aim_w = self.aim_world_point()
         locked_m, locked_b = self._find_locked_target_3d(aim_w)
@@ -547,30 +653,92 @@ class Panda3DMageDuelApp:
 
         g = spell.gesture
         if g == GestureType.POINT:
-            def impact_fb(tp: Vec3 = tgt, d: float = eff_dmg) -> None:
-                self.screen_shake = max(self.screen_shake, 8.0)
-                self._apply_3d_environmental_effect(GestureType.POINT, tp.x, tp.y, radius=7.5)
-                self._damage_monsters_in_radius(tp.x, tp.y, 8.2, d, spell_rgb)
+            def impact_fb(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 8.0 * ps)
+                self._apply_3d_environmental_effect(GestureType.POINT, tp.x, tp.y, radius=7.5 * ps, depth_mult=ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 8.5 * ps, d, spell_rgb)
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.68, on_impact=impact_fb)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.72, power_scale=power_scale, on_impact=impact_fb)
+
+        elif g in (GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
+            def impact_supernova_star(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 22.0 * min(1.8, ps))
+                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=13.5 * min(1.7, ps), depth_mult=1.25 * ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 18.5 * ps, d, (255, 230, 120))
+                self.popups.append(HudPopup(f"{disp_name} DETONATION!", 0.5, 0.34, (255, 240, 145), large=True))
+
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.28, power_scale=power_scale, on_impact=impact_supernova_star)
 
         elif g == GestureType.L_SIGN:
-            self.screen_shake = max(self.screen_shake, 7.0)
+            self.screen_shake = max(self.screen_shake, 7.5 * power_scale)
             for sample_y in (28.0, 56.0, 86.0):
-                self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, sample_y, radius=5.5)
+                self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, sample_y, radius=5.5 * power_scale)
             for m in list(self.monsters):
-                if abs(m.x - tgt.x) <= 5.2:
+                if abs(m.x - tgt.x) <= 5.4 * power_scale:
                     self._damage_monster_3d(m, eff_dmg, spell_rgb)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.52)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.58, power_scale=power_scale)
 
         elif g == GestureType.PEACE:
+            max_chain = 4 + (tier - 1) * 2
+            arc_range = 24.0 + (power_scale - 1.0) * 10.0
             ranked = sorted(self.monsters, key=lambda m: math.hypot(m.x - tgt.x, m.y - tgt.y))
-            chain = [m for m in ranked if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 24.0][:4]
+            chain = [m for m in ranked if math.hypot(m.x - tgt.x, m.y - tgt.y) <= arc_range][:max_chain]
             pts = [Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y) + 2.0) for m in chain]
-            self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, tgt.y, radius=8.5)
+
+            # Conductive Tesla Pylons also chain & supercharge when struck by Chain Lightning!
+            for p_obj in self.world.props:
+                if p_obj.kind == "tesla_pylon" and not p_obj.destroyed and math.hypot(p_obj.x - tgt.x, p_obj.y - tgt.y) <= arc_range:
+                    p_obj.electrified_timer = max(p_obj.electrified_timer, 7.5 * power_scale)
+                    pz = self.world.terrain.get_height_at(p_obj.x, p_obj.y) + 5.1
+                    pts.append(Vec3(p_obj.x, p_obj.y, pz))
+                    self.popups.append(HudPopup("TESLA PYLON SUPERCHARGED!", 0.5, 0.36, (95, 240, 255), large=True))
+
+            self.screen_shake = max(self.screen_shake, 6.5 * power_scale)
+            self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, tgt.y, radius=8.5 * power_scale, depth_mult=power_scale)
             for i, m in enumerate(chain):
-                self._damage_monster_3d(m, eff_dmg * (1.0 - i * 0.12), spell_rgb)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt + Vec3(0, 0, 1.5), duration=0.42, extra_targets=pts)
+                m.shocked_timer = max(m.shocked_timer, 2.4 * power_scale)
+                self._damage_monster_3d(m, eff_dmg * max(0.45, 1.0 - i * 0.10), spell_rgb, element_tag="storm")
+            self.vfx.spawn_spell_3d(
+                spell,
+                self.staff_crystal_world,
+                tgt + Vec3(0, 0, 1.8),
+                duration=0.46 + 0.12 * (tier - 1),
+                power_scale=power_scale,
+                extra_targets=pts,
+            )
+
+        elif g == GestureType.PINKY_SPARK:
+            # Chargeable Tesla Ball Lightning: slow-drifting high-voltage plasma globe zapping nearby foes & pylons!
+            self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, tgt.y, radius=6.5 * power_scale)
+            entry = self.vfx.spawn_spell_3d(
+                spell,
+                self.staff_crystal_world,
+                tgt,
+                duration=2.45 + 0.45 * (tier - 1),
+                power_scale=power_scale,
+            )
+            entry.current_pos = Vec3(self.staff_crystal_world)
+
+        elif g == GestureType.VULCAN_BLADE:
+            # Phantom Glaives: 3 boomerang spectral crescent blades cleaving a wide lane (bonus vs armored foes!)
+            self.screen_shake = max(self.screen_shake, 6.0)
+            for m in list(self.monsters):
+                if abs(m.x - tgt.x) <= 7.8 and abs(m.y - tgt.y) <= 22.0:
+                    self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="glaive")
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.68)
+
+        elif g == GestureType.CLAW_THORN:
+            # Crimson Bramble: thorny blood-briar spikes root monsters & siphon vitality!
+            rooted_count = 0
+            for m in list(self.monsters):
+                if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 14.5:
+                    m.rooted_timer = max(m.rooted_timer, 4.2)
+                    rooted_count += 1
+                    self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="briar")
+            heal_amt = 12.0 + rooted_count * 4.0
+            self.hp = min(self.max_hp, self.hp + heal_amt)
+            self.popups.append(HudPopup(f"+{int(heal_amt)} HP SIPHONED & ROOTED!", 0.5, 0.52, (235, 75, 115), large=True))
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.92)
 
         elif g == GestureType.THREE_FINGERS:
             self.screen_shake = max(self.screen_shake, 7.0)
@@ -609,12 +777,12 @@ class Panda3DMageDuelApp:
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.65)
 
         elif g == GestureType.FIST:
-            def impact_meteor(tp: Vec3 = tgt, d: float = eff_dmg) -> None:
-                self.screen_shake = max(self.screen_shake, 18.0)
-                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=11.5)
-                self._damage_monsters_in_radius(tp.x, tp.y, 12.5, d, spell_rgb)
+            def impact_meteor(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 18.0 * min(1.7, ps))
+                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=11.5 * min(1.6, ps), depth_mult=ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 12.5 * ps, d, spell_rgb)
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.88, on_impact=impact_meteor)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.92, power_scale=power_scale, on_impact=impact_meteor)
 
         elif g == GestureType.HORNS:
             self._apply_3d_environmental_effect(GestureType.HORNS, tgt.x, tgt.y, radius=12.5)
@@ -631,12 +799,12 @@ class Panda3DMageDuelApp:
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.90)
 
         elif g == GestureType.SPIDER:
-            def impact_void(tp: Vec3 = tgt, d: float = eff_dmg) -> None:
-                self.screen_shake = max(self.screen_shake, 16.0)
-                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=12.0)
-                self._damage_monsters_in_radius(tp.x, tp.y, 15.0, d * 0.7, spell_rgb)
+            def impact_void(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 16.0 * min(1.6, ps))
+                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=12.0 * min(1.5, ps), depth_mult=ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 15.0 * ps, d * 0.7, spell_rgb)
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=2.05, on_impact=impact_void)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=2.05, power_scale=power_scale, on_impact=impact_void)
 
         elif g == GestureType.DUAL_PALM:
             self.shield_timer = max(self.shield_timer, 4.2)
@@ -661,13 +829,18 @@ class Panda3DMageDuelApp:
 
         elif g == GestureType.DUAL_PEACE:
             self.screen_shake = max(self.screen_shake, 16.0)
-            pts = [Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y)) for m in self.monsters[:5]]
+            pts = [Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y)) for m in self.monsters[:6]]
+            for p_obj in self.world.props:
+                if p_obj.kind == "tesla_pylon" and not p_obj.destroyed:
+                    p_obj.electrified_timer = max(p_obj.electrified_timer, 9.0)
+                    pts.append(Vec3(p_obj.x, p_obj.y, self.world.terrain.get_height_at(p_obj.x, p_obj.y) + 5.1))
             if not pts:
                 pts = [Vec3(-8 + k * 4, 35 + (k % 2) * 20, 0) for k in range(5)]
-            for pt in pts:
+            for pt in pts[:6]:
                 self._apply_3d_environmental_effect(GestureType.PEACE, pt.x, pt.y, radius=7.5)
             for m in list(self.monsters):
-                self._damage_monster_3d(m, eff_dmg, spell_rgb)
+                m.shocked_timer = max(m.shocked_timer, 3.4)
+                self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="storm")
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.68, extra_targets=pts)
 
         elif g == GestureType.FIRESTORM_FUSION:
@@ -686,15 +859,47 @@ class Panda3DMageDuelApp:
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, Vec3(0, 46, 0), duration=0.95)
 
         elif g == GestureType.DUAL_SPIDER:
-            def impact_supernova(tp: Vec3 = tgt, d: float = eff_dmg) -> None:
+            def impact_supernova(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
                 self.screen_shake = max(self.screen_shake, 26.0)
-                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=16.5)
+                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=16.5 * min(1.5, ps), depth_mult=ps)
                 for m in list(self.monsters):
-                    self._damage_monster_3d(m, d, spell_rgb)
+                    self._damage_monster_3d(m, d, spell_rgb, element_tag="solar")
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.12, on_impact=impact_supernova)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.16, power_scale=power_scale, on_impact=impact_supernova)
 
-    def _update_active_void_pull(self, dt: float) -> None:
+        elif g == GestureType.VENOM_MIASMA:
+            # Emerald Plague Storm (2-Hand Fusion): corrosive acid clouds melt armor & poison all foes!
+            self.screen_shake = max(self.screen_shake, 13.0)
+            for m in list(self.monsters):
+                m.poison_timer = max(m.poison_timer, 7.0)
+                self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="venom")
+            self.popups.append(HudPopup("EMERALD PLAGUE MIASMA!", 0.5, 0.38, (115, 255, 135), large=True))
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, Vec3(0.0, 48.0, self.world.terrain.get_height_at(0.0, 48.0)), duration=1.45)
+
+    def _update_active_field_spells_and_electricity(
+        self,
+        dt: float,
+        active_gesture: GestureType,
+        charge_ratio: float,
+    ) -> List[BoltPath3D]:
+        """Update Void Singularity pull, drifting Tesla Ball Lightning, energized Pylons, and live 3D arcs."""
+        bolts: List[BoltPath3D] = []
+        elec = self.vfx.electricity
+
+        # 1. Live 3D hand/staff high-voltage crackle when holding/charging an electric gesture!
+        if active_gesture in (GestureType.PEACE, GestureType.PINKY_SPARK, GestureType.DUAL_PEACE):
+            arc_r = 0.55 + charge_ratio * 1.15
+            bolts.extend(
+                elec.generate_spherical_cage_arcs(
+                    self.staff_crystal_world,
+                    radius=arc_r,
+                    arc_count=3 + int(charge_ratio * 5),
+                    core_rgba=(0.98, 1.0, 1.0, 0.92),
+                    halo_rgba=(0.24, 0.80, 1.0, 0.82),
+                )
+            )
+
+        # 2. Active Void Singularity pull & drifting Tesla Ball-Lightning tendrils
         for sp in self.vfx.active:
             if sp.gesture == GestureType.SPIDER and sp.elapsed < sp.duration * 0.85:
                 for m in list(self.monsters):
@@ -707,23 +912,110 @@ class Panda3DMageDuelApp:
                         if m.hp <= 0.0:
                             self._damage_monster_3d(m, 1.0, (235, 95, 255))
 
+            elif sp.gesture == GestureType.PINKY_SPARK:
+                orb_p = sp.current_pos
+                zap_radius = 18.5 * sp.power_scale
+                zap_targets: List[Vec3] = []
+                # Zap nearby monsters continuously
+                near_m = [
+                    m for m in self.monsters
+                    if math.hypot(m.x - orb_p.x, m.y - orb_p.y) <= zap_radius
+                ]
+                near_m.sort(key=lambda m: math.hypot(m.x - orb_p.x, m.y - orb_p.y))
+                for m in near_m[:4]:
+                    mz = self.world.terrain.get_height_at(m.x, m.y) + 2.0
+                    zap_targets.append(Vec3(m.x, m.y, mz))
+                    m.shocked_timer = max(m.shocked_timer, 1.2)
+                    m.hp -= (32.0 * sp.power_scale) * dt
+                    if self.rng.random() < 0.14:
+                        m.hit_flash = 0.08
+                    if m.hp <= 0.0:
+                        self._damage_monster_3d(m, 1.0, (110, 235, 255), element_tag="storm")
+
+                # Energize nearby Tesla Pylons as Ball Lightning drifts past!
+                for p_obj in self.world.props:
+                    if p_obj.kind == "tesla_pylon" and not p_obj.destroyed:
+                        if math.hypot(p_obj.x - orb_p.x, p_obj.y - orb_p.y) <= zap_radius + 4.0:
+                            p_obj.electrified_timer = max(p_obj.electrified_timer, 6.0)
+                            pz = self.world.terrain.get_height_at(p_obj.x, p_obj.y) + 5.1
+                            zap_targets.append(Vec3(p_obj.x, p_obj.y, pz))
+                sp.extra_targets = zap_targets
+
+        # 3. Energized Conductive Tesla Pylons: crown arcs + automatic lightning sentry zaps + inter-pylon bridges!
+        active_pylons: List[Tuple[WorldProp3D, Vec3]] = []
+        for p_obj in self.world.props:
+            if p_obj.kind == "tesla_pylon" and not p_obj.destroyed and p_obj.electrified_timer > 0.0:
+                coil_top = Vec3(p_obj.x, p_obj.y, self.world.terrain.get_height_at(p_obj.x, p_obj.y) + 5.1)
+                active_pylons.append((p_obj, coil_top))
+                bolts.extend(
+                    elec.generate_spherical_cage_arcs(
+                        coil_top,
+                        radius=1.35,
+                        arc_count=3,
+                        core_rgba=(0.98, 1.0, 1.0, 0.92),
+                        halo_rgba=(0.22, 0.82, 1.0, 0.82),
+                    )
+                )
+                for m in list(self.monsters):
+                    if math.hypot(m.x - p_obj.x, m.y - p_obj.y) <= 19.5:
+                        m_pt = Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y) + 2.0)
+                        bolts.extend(
+                            elec.generate_fractal_arc(
+                                coil_top, m_pt, generations=4, chaos=0.17, branch_prob=0.45, base_width=0.14
+                            )
+                        )
+                        m.shocked_timer = max(m.shocked_timer, 0.8)
+                        m.hp -= 26.0 * dt
+                        if m.hp <= 0.0:
+                            self._damage_monster_3d(m, 1.0, (105, 240, 255), element_tag="storm")
+
+        # Bridge an electric fence arc between two energized Tesla Pylons within 36m!
+        if len(active_pylons) >= 2:
+            for i in range(len(active_pylons) - 1):
+                _, c1 = active_pylons[i]
+                _, c2 = active_pylons[i + 1]
+                if (c2 - c1).length() <= 38.0:
+                    bolts.extend(
+                        elec.generate_fractal_arc(
+                            c1, c2, generations=4, chaos=0.12, branch_prob=0.35, base_width=0.13
+                        )
+                    )
+
+        # 4. Residual crackling 3D electricity arcs dancing over Shocked monsters!
+        for m in self.monsters:
+            if m.shocked_timer > 0.0:
+                m_center = Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y) + 2.1)
+                bolts.extend(
+                    elec.generate_spherical_cage_arcs(
+                        m_center,
+                        radius=1.55,
+                        arc_count=2,
+                        core_rgba=(0.96, 1.0, 1.0, 0.90),
+                        halo_rgba=(0.25, 0.78, 1.0, 0.78),
+                    )
+                )
+
+        return bolts
+
     def _apply_3d_environmental_effect(
         self,
         gesture: GestureType,
         wx: float,
         wy: float,
         radius: float,
+        depth_mult: float = 1.0,
     ) -> None:
         """Deform the 3D terrain mesh & ignite/freeze/explode/regrow 3D medieval props."""
         gz = self.world.terrain.get_height_at(wx, wy)
+        dm = min(1.8, max(0.8, depth_mult))
         if gesture in (GestureType.POINT, GestureType.FIST):
-            depth = 0.95 if gesture == GestureType.POINT else 1.85
+            depth = (0.95 if gesture == GestureType.POINT else 1.85) * dm
             self.world.terrain.apply_spell_impact(
                 wx, wy, radius * 0.75, crater_depth=depth,
-                inner_color=(0.92, 0.34, 0.08, 1.0),
+                inner_color=(0.95, 0.38, 0.08, 1.0),
                 rim_color=(0.16, 0.12, 0.10, 1.0),
             )
-            self.world.spawn_3d_debris(wx, wy, gz, (0.32, 0.22, 0.14, 1.0), count=10, speed=14.0)
+            self.world.spawn_3d_debris(wx, wy, gz, (0.32, 0.22, 0.14, 1.0), count=int(10 * dm), speed=14.0 * dm)
         elif gesture == GestureType.PEACE:
             self.world.terrain.apply_spell_impact(
                 wx, wy, radius * 0.65, crater_depth=0.25,
@@ -776,6 +1068,9 @@ class Panda3DMageDuelApp:
                 if prop.hp <= 0.0:
                     self._destroy_prop_3d(prop)
             elif gesture == GestureType.PEACE:
+                if prop.kind == "tesla_pylon":
+                    prop.electrified_timer = max(prop.electrified_timer, 7.5)
+                    continue
                 prop.hp -= 40.0
                 if prop.kind == "powder_barrel" or prop.hp <= 0.0:
                     self._destroy_prop_3d(prop)
@@ -813,26 +1108,59 @@ class Panda3DMageDuelApp:
             col = (0.36, 0.24, 0.14, 1.0) if "tree" in prop.kind else (0.52, 0.53, 0.56, 1.0)
             self.world.spawn_3d_debris(prop.x, prop.y, gz + 2.0, col, count=12, speed=12.0)
 
-    def _damage_monsters_in_radius(self, wx: float, wy: float, radius: float, dmg: float, color_rgb: RGB) -> None:
+    def _damage_monsters_in_radius(
+        self,
+        wx: float,
+        wy: float,
+        radius: float,
+        dmg: float,
+        color_rgb: RGB,
+        element_tag: str = "fire",
+    ) -> None:
         for m in list(self.monsters):
             if math.hypot(m.x - wx, m.y - wy) <= radius:
-                self._damage_monster_3d(m, dmg, color_rgb)
+                self._damage_monster_3d(m, dmg, color_rgb, element_tag=element_tag)
 
-    def _damage_monster_3d(self, monster: Monster3DActor, amount: float, color_rgb: RGB) -> None:
+    def _damage_monster_3d(
+        self,
+        monster: Monster3DActor,
+        amount: float,
+        color_rgb: RGB,
+        element_tag: str = "",
+    ) -> None:
         if monster not in self.monsters or amount <= 0:
             return
-        monster.hp -= amount
+
+        # Elemental & Tactical Combat Synergies across the 8 Diverse Monster Archetypes!
+        elem_mult = 1.0
+        elem_note = ""
+        if monster.kind in ("dark_knight", "golem"):
+            if element_tag in ("storm", "glaive", "venom"):
+                elem_mult = 1.45
+                elem_note = " ARMOR BREAK!" if element_tag != "storm" else " CONDUCTIVE!"
+            elif element_tag == "fire":
+                elem_mult = 0.85
+        elif monster.kind == "frost_wyvern":
+            if element_tag in ("fire", "solar", "storm"):
+                elem_mult = 1.45
+                elem_note = " THAW CRIT!"
+        elif monster.kind in ("necromancer", "specter") and element_tag in ("solar", "storm"):
+            elem_mult = 1.35
+
+        final_dmg = amount * elem_mult
+        monster.hp -= final_dmg
         monster.hit_flash = 0.14
-        monster.y = min(114.0, monster.y + 1.8)
+        monster.y = min(114.0, monster.y + (0.6 if monster.kind in ("golem", "dark_knight") else 1.8))
 
         sn = self.project_world_to_screen_norm(Vec3(monster.x, monster.y, self.world.terrain.get_height_at(monster.x, monster.y) + 3.2))
         if sn is not None:
-            self.popups.append(HudPopup(f"-{int(round(amount))}", sn[0], sn[1], color_rgb))
+            self.popups.append(HudPopup(f"-{int(round(final_dmg))}{elem_note}", sn[0], sn[1], color_rgb))
 
         if monster.hp <= 0.0:
-            gz = self.world.terrain.get_height_at(monster.x, monster.y)
+            mx, my, m_kind = monster.x, monster.y, monster.kind
+            gz = self.world.terrain.get_height_at(mx, my)
             self.world.spawn_3d_debris(
-                monster.x, monster.y, gz + 1.8,
+                mx, my, gz + 1.8,
                 (color_rgb[0] / 255.0, color_rgb[1] / 255.0, color_rgb[2] / 255.0, 1.0),
                 count=14, speed=15.0,
             )
@@ -844,28 +1172,46 @@ class Panda3DMageDuelApp:
             new_wave = 1 + self.kills // 6
             if new_wave > self.wave:
                 self.wave = new_wave
-                self.banner_text = f"WAVE {self.wave} - VALLEY LEGIONS ADVANCE!"
+                self.banner_text = f"WAVE {self.wave} - DIVERSE VALLEY LEGIONS ADVANCE!"
                 self.banner_color = (255, 215, 95)
                 self.banner_timer = 2.4
             monster.destroy()
             self.monsters.remove(monster)
 
+            # Goblin Powder-Bomber explodes its black-powder keg on death, chain-blasting nearby monsters!
+            if m_kind == "goblin_bomber":
+                self.screen_shake = max(self.screen_shake, 15.0)
+                self.world.terrain.apply_spell_impact(
+                    mx, my, 6.8, crater_depth=1.35,
+                    inner_color=(0.96, 0.44, 0.10, 1.0),
+                    rim_color=(0.16, 0.12, 0.10, 1.0),
+                )
+                self.world.spawn_3d_debris(mx, my, gz + 1.5, (0.95, 0.45, 0.12, 1.0), count=18, speed=17.0)
+                if sn is not None:
+                    self.popups.append(HudPopup("BOMBER KEG BLAST!", sn[0], max(0.15, sn[1] - 0.05), (255, 185, 55), large=True))
+                self._damage_monsters_in_radius(mx, my, 12.5, 58.0, (255, 165, 45), element_tag="fire")
+
     def _update_spawning_3d(self, dt: float) -> None:
         self.spawn_timer -= dt
-        if self.spawn_timer > 0.0 or len(self.monsters) >= 9:
+        if self.spawn_timer > 0.0 or len(self.monsters) >= 10:
             return
-        self.spawn_timer = max(0.85, 2.45 - self.wave * 0.14)
+        self.spawn_timer = max(0.80, 2.35 - self.wave * 0.13)
 
+        # 8 Distinct 3D Monster Archetypes with diverse speeds, silhouettes & elemental counters!
         roster = [
-            ("imp", "Infernal Imp", 42.0, 11.5, 11.0, 100),
-            ("specter", "Storm Specter", 36.0, 13.0, 10.0, 120),
-            ("golem", "Obsidian Golem", 96.0, 7.8, 18.0, 190),
+            ("imp", "Infernal Imp", 42.0, 11.6, 11.0, 100),
+            ("goblin_bomber", "Powder-Keg Bomber", 34.0, 14.8, 22.0, 135),
+            ("specter", "Storm Specter", 38.0, 13.0, 10.0, 120),
+            ("dark_knight", "Dread Plate Knight", 88.0, 8.8, 16.0, 175),
+            ("frost_wyvern", "Glacier Wyvern", 76.0, 11.2, 15.0, 185),
             ("beholder", "Void Beholder", 72.0, 9.6, 15.0, 165),
+            ("necromancer", "Blight Lich", 68.0, 7.6, 14.0, 195),
+            ("golem", "Obsidian Golem", 104.0, 7.5, 19.0, 210),
         ]
-        max_i = min(len(roster) - 1, 1 + self.wave // 2)
+        max_i = min(len(roster) - 1, 3 + self.wave)
         kind, name, hp, spd, dmg, pts = roster[self.rng.randint(0, max_i)]
         hp_s = hp * (1.0 + (self.wave - 1) * 0.14)
-        off_x = self.rng.uniform(-3.6, 3.6)
+        off_x = self.rng.uniform(-4.4, 4.4)
 
         self.monsters.append(
             Monster3DActor(
@@ -884,6 +1230,31 @@ class Panda3DMageDuelApp:
 
     def _update_monsters_3d(self, dt: float) -> None:
         for m in list(self.monsters):
+            # Alchemical Venom DoT
+            if m.poison_timer > 0.0:
+                m.hp -= 16.0 * dt
+                if m.hp <= 0.0:
+                    self._damage_monster_3d(m, 1.0, (110, 255, 130), element_tag="venom")
+                    continue
+
+            # Necromancer periodically conjures an Imp minion if left alive in mid-valley!
+            if m.kind == "necromancer" and m.frozen_timer <= 0.0 and len(self.monsters) < 10:
+                if self.rng.random() < dt * 0.14 and m.y > 38.0:
+                    self.monsters.append(
+                        Monster3DActor(
+                            parent=self.monsters_root,
+                            kind="imp",
+                            name="Summoned Imp",
+                            x=m.x + self.rng.uniform(-2.6, 2.6),
+                            y=max(24.0, m.y - 4.0),
+                            hp=30.0,
+                            speed_y=12.4,
+                            attack_damage=9.0,
+                            score_value=65,
+                            phase=self.rng.uniform(0.0, math.pi * 2.0),
+                        )
+                    )
+
             struck = m.update(dt, self.time_sec, self.world.terrain)
             if struck:
                 if self.shield_timer > 0.0:
@@ -929,8 +1300,18 @@ class Panda3DMageDuelApp:
             pygame.draw.circle(surf, (255, 255, 255, 245), (ax, ay), 4)
             cr = self.get_charge_ratio(active_gesture)
             if cr > 0.02:
-                arc_r = pygame.Rect(ax - (outer_r + 7), ay - (outer_r + 7), (outer_r + 7) * 2, (outer_r + 7) * 2)
-                pygame.draw.arc(surf, (*ret_col, 255), arc_r, math.pi / 2, math.pi / 2 + cr * math.pi * 2.0, 4)
+                arc_r = pygame.Rect(ax - (outer_r + 8), ay - (outer_r + 8), (outer_r + 8) * 2, (outer_r + 8) * 2)
+                pygame.draw.arc(surf, (*ret_col, 255), arc_r, math.pi / 2, math.pi / 2 + cr * math.pi * 2.0, 5)
+                if active_sp is not None and active_sp.is_chargeable:
+                    tier_n, p_sc, t_title = self.compute_charge_tier_and_scale(active_sp, self.charge_elapsed)
+                    t_col = (255, 240, 120) if tier_n >= 3 else ((255, 195, 85) if tier_n == 2 else ret_col)
+                    if tier_n >= 2:
+                        arc_outer = arc_r.inflate(14, 14)
+                        pygame.draw.arc(surf, (*t_col, 245), arc_outer, 0.0, cr * math.pi * 2.0, 3)
+                    c_lbl = self.font_sm.render(f"CHARGING TIER {tier_n}: {t_title.upper()} ({p_sc:.1f}x) - RELEASE OR FLICK!", True, t_col)
+                    c_shd = self.font_sm.render(f"CHARGING TIER {tier_n}: {t_title.upper()} ({p_sc:.1f}x) - RELEASE OR FLICK!", True, (10, 8, 12))
+                    surf.blit(c_shd, (ax - c_lbl.get_width() // 2 + 1, ay + outer_r + 17))
+                    surf.blit(c_lbl, (ax - c_lbl.get_width() // 2, ay + outer_r + 16))
 
         # 2. Damage vignette flash
         if self.hurt_flash > 0.01:
@@ -958,22 +1339,25 @@ class Panda3DMageDuelApp:
 
         pygame.draw.rect(surf, (96, 68, 30, 245), self.manual_btn_rect, border_radius=6)
         pygame.draw.rect(surf, (245, 205, 95, 255), self.manual_btn_rect, 2, border_radius=6)
-        surf.blit(self.font_xs.render("[M / TAB] SPELL MANUAL (16)", True, (255, 242, 185)), (40, 58))
+        surf.blit(self.font_xs.render("[M / TAB] SPELL MANUAL (22)", True, (255, 242, 185)), (40, 58))
 
         surf.blit(self.font_md.render(f"WAVE {self.wave}", True, (250, 215, 95)), (270, 22))
         surf.blit(self.font_sm.render(f"SCORE: {self.score}", True, (235, 235, 245)), (270, 50))
-        tag_txt = f"{self.combo}x ARCANE COMBO!" if self.combo > 1 else "PANDA3D GPU  •  UNLIMITED"
+        tag_txt = f"{self.combo}x ARCANE COMBO!" if self.combo > 1 else "HD BLOOM  •  UNLIMITED"
         tag_col = (255, 165, 70) if self.combo > 1 else (115, 245, 155)
         surf.blit(self.font_xs.render(tag_txt, True, tag_col), (270, 75))
-        surf.blit(self.font_xs.render("1H [1-0]  |  2H Fusions [Z X V B N G]  |  [M] Manual", True, (208, 195, 165)), (30, 88))
+        surf.blit(self.font_xs.render("[2/K] Tesla Arc  [E] Supernova  [T/Y/U] New  [F11] Full", True, (208, 195, 165)), (28, 88))
 
-        # 5. Center Banner
+        # 5. Center Banner (auto-fits between top-left panel and top-right PiP!)
         if self.banner_timer > 0.0 and self.banner_text and not self.manual.is_open:
-            lbl = self.font_lg.render(self.banner_text, True, self.banner_color)
-            shd = self.font_lg.render(self.banner_text, True, (12, 10, 14))
-            bx = self.width // 2 - lbl.get_width() // 2
-            surf.blit(shd, (bx + 2, 24))
-            surf.blit(lbl, (bx, 22))
+            max_banner_w = self.width - 760
+            b_font = self.font_lg if self.font_lg.size(self.banner_text)[0] <= max_banner_w else self.font_md
+            lbl = b_font.render(self.banner_text, True, self.banner_color)
+            shd = b_font.render(self.banner_text, True, (12, 10, 14))
+            center_zone_x = 468 + (self.width - 290 - 468) // 2
+            bx = center_zone_x - lbl.get_width() // 2
+            surf.blit(shd, (bx + 2, 26))
+            surf.blit(lbl, (bx, 24))
 
         # 6. Top-Right 2-Hand Webcam PiP Mirror + Live Hand Speed Gauge
         if self.show_pip and not self.manual.is_open:
@@ -1012,11 +1396,13 @@ class Panda3DMageDuelApp:
             if spd_r > 0.01:
                 pygame.draw.rect(surf, (*spd_c, 255), (px + 148, py + ph + 30, int(108 * spd_r), 10), border_radius=4)
 
-        # 7. Bottom 16-Spell Unlimited Strip
+        # 7. Adaptive HD Bottom 22-Spell Unlimited Strip (2 sleek rows of 11 cards)
         if self.show_hotbar and not self.manual.is_open:
             all_spells = list(SPELLS_BY_GESTURE.items())
-            cols = 8
-            cw, ch, gx, gy = 148, 34, 8, 5
+            cols = 11
+            gx, gy = 5, 5
+            cw = max(78, min(142, (self.width - 24 - (cols - 1) * gx) // cols))
+            ch = 36
             start_x = (self.width - (cols * cw + (cols - 1) * gx)) // 2
             base_y = self.height - (ch * 2 + gy + 10)
             for idx, (gest, sp) in enumerate(all_spells):
@@ -1025,15 +1411,16 @@ class Panda3DMageDuelApp:
                 is_act = active_gesture == gest
                 sp_rgb = bgr_to_rgb(sp.color_bgr)
                 cd = self.cooldowns[gest]
-                pygame.draw.rect(surf, (44, 34, 24, 235) if is_act else (24, 18, 14, 195), (cx, cy, cw, ch), border_radius=7)
+                pygame.draw.rect(surf, (48, 36, 22, 238) if is_act else (24, 18, 14, 198), (cx, cy, cw, ch), border_radius=7)
                 if cd > 0.0:
                     cd_w = int(cw * min(1.0, cd / max(0.1, sp.cooldown)))
                     pygame.draw.rect(surf, (10, 8, 8, 185), (cx, cy, cd_w, ch), border_radius=7)
-                b_c = sp_rgb if is_act else ((165, 118, 55) if sp.is_two_handed else (105, 88, 62))
+                b_c = sp_rgb if is_act else ((215, 155, 55) if sp.is_chargeable else ((165, 118, 55) if sp.is_two_handed else (105, 88, 62)))
                 pygame.draw.rect(surf, (*b_c, 245), (cx, cy, cw, ch), 2 if is_act else 1, border_radius=7)
-                surf.blit(self.font_xs.render(f"[{sp.key_hint}] {sp.spell_name}", True, sp_rgb), (cx + 6, cy + 2))
-                sub = f"CD {cd:.1f}s" if cd > 0.0 else f"{'2H' if sp.is_two_handed else '1H'}: {sp.gesture_label}"
-                surf.blit(self.font_xs.render(sub, True, (220, 212, 195)), (cx + 6, cy + 17))
+                star_mark = "+" if sp.is_chargeable else ""
+                surf.blit(self.font_xs.render(f"[{sp.key_hint}]{star_mark} {sp.spell_name}"[:16], True, sp_rgb), (cx + 4, cy + 2))
+                sub = f"CD {cd:.1f}s" if cd > 0.0 else ("HOLD CHARGE" if sp.is_chargeable else ("2H FUSION" if sp.is_two_handed else sp.gesture_label[:13]))
+                surf.blit(self.font_xs.render(sub, True, (228, 218, 195)), (cx + 4, cy + 18))
 
         # 8. Game Over Veil
         if self.game_over:
@@ -1130,8 +1517,8 @@ class Panda3DMageDuelApp:
 
 def run_panda3d_game(
     camera_index: int = 0,
-    width: int = 1280,
-    height: int = 720,
+    width: int = 1600,
+    height: int = 900,
     force_demo: bool = False,
 ) -> None:
     app = Panda3DMageDuelApp(

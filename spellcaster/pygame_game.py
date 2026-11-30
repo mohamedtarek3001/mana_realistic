@@ -34,7 +34,7 @@ from spellcaster.sfx import SpellSoundBank
 
 
 KEY_TO_GESTURE: Dict[int, GestureType] = {
-    # 10 Single-Hand Spells
+    # 14 Single-Hand Spells
     pygame.K_1: GestureType.POINT,
     pygame.K_2: GestureType.PEACE,
     pygame.K_3: GestureType.OPEN_PALM,
@@ -45,13 +45,19 @@ KEY_TO_GESTURE: Dict[int, GestureType] = {
     pygame.K_8: GestureType.L_SIGN,
     pygame.K_9: GestureType.THREE_FINGERS,
     pygame.K_0: GestureType.SHAKA,
-    # 6 Two-Handed Fusion Spells
+    pygame.K_e: GestureType.STAR_PINCH,
+    pygame.K_k: GestureType.PINKY_SPARK,
+    pygame.K_t: GestureType.VULCAN_BLADE,
+    pygame.K_y: GestureType.CLAW_THORN,
+    # 8 Two-Handed Fusion & Chargeable Spells
     pygame.K_z: GestureType.DUAL_PALM,
     pygame.K_x: GestureType.DUAL_FIST,
     pygame.K_v: GestureType.DUAL_PEACE,
     pygame.K_b: GestureType.FIRESTORM_FUSION,
     pygame.K_n: GestureType.DUAL_HORNS,
     pygame.K_g: GestureType.DUAL_SPIDER,
+    pygame.K_f: GestureType.SOLAR_SPIRIT,
+    pygame.K_u: GestureType.VENOM_MIASMA,
 }
 
 
@@ -714,13 +720,13 @@ class FirstPersonMageGame:
                 )
             )
 
-        elif spell.gesture == GestureType.DUAL_SPIDER:
-            # Astral Supernova (2-Hand Fusion): twin beam convergence -> cosmic supernova shockwave
+        elif spell.gesture in (GestureType.DUAL_SPIDER, GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
+            # Supernova Star / Solar Spirit Sun / Astral Hypernova
             def impact_supernova(dmg: float = eff_damage) -> None:
                 self.screen_shake = max(self.screen_shake, 26.0)
-                self._apply_environmental_spell_effect(GestureType.SPIDER, target_lane, target_z, radius=0.85)
+                self._apply_environmental_spell_effect(GestureType.FIST, target_lane, target_z, radius=0.85)
                 for m in list(self.monsters):
-                    self._spawn_3d_sparks(m.lane_x, 0.35, m.z, (245, 130, 255), count=24)
+                    self._spawn_3d_sparks(m.lane_x, 0.35, m.z, (255, 215, 110), count=24)
                     self._damage_monster(m, dmg, spell_rgb)
 
             self.spell_anims.append(
@@ -732,6 +738,33 @@ class FirstPersonMageGame:
                     target_z=target_z,
                     duration=1.12,
                     on_impact=impact_supernova,
+                )
+            )
+
+        elif spell.gesture in (GestureType.PINKY_SPARK, GestureType.VULCAN_BLADE, GestureType.CLAW_THORN, GestureType.VENOM_MIASMA):
+            if spell.gesture == GestureType.CLAW_THORN:
+                self.hp = min(self.max_hp, self.hp + 12.0)
+            self._apply_environmental_spell_effect(
+                GestureType.PEACE if spell.gesture == GestureType.PINKY_SPARK else GestureType.POINT,
+                target_lane,
+                target_z,
+                radius=0.55,
+            )
+            for m in list(self.monsters):
+                if spell.gesture == GestureType.VENOM_MIASMA or (abs(m.lane_x - target_lane) <= 0.58 and abs(m.z - target_z) <= 0.36):
+                    if spell.gesture == GestureType.CLAW_THORN:
+                        m.frozen_timer = max(m.frozen_timer, 2.6)
+                    self._spawn_3d_sparks(m.lane_x, 0.28, m.z, spell_rgb, count=16)
+                    self._damage_monster(m, eff_damage, spell_rgb)
+            self.spell_anims.append(
+                ActiveSpellAnim(
+                    gesture=spell.gesture,
+                    color_rgb=spell_rgb,
+                    origin_screen=self.staff_crystal_screen,
+                    target_lane_x=target_lane,
+                    target_z=target_z,
+                    duration=0.78,
+                    impact_triggered=True,
                 )
             )
 
@@ -757,7 +790,7 @@ class FirstPersonMageGame:
                 impact_threshold = 0.85
             elif anim.gesture == GestureType.SHAKA:
                 impact_threshold = 0.72
-            elif anim.gesture == GestureType.DUAL_SPIDER:
+            elif anim.gesture in (GestureType.DUAL_SPIDER, GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
                 impact_threshold = 0.36
             elif anim.gesture in (GestureType.FIST, GestureType.DUAL_FIST):
                 impact_threshold = 0.42
@@ -1290,12 +1323,13 @@ class FirstPersonMageGame:
             if spd_ratio > 0.01:
                 pygame.draw.rect(screen, spd_col, (px + 148, py + ph + 30, int(108 * spd_ratio), 10), border_radius=4)
 
-        # Compact Bottom Quick-Reference Strip (10 Single-Hand + 6 Two-Hand Fusions, Unlimited!)
+        # Compact Bottom Quick-Reference Strip (18 Unlimited Spells: 2 rows of 9)
         if self.show_hotbar and not self.manual.is_open:
             all_spells = list(SPELLS_BY_GESTURE.items())
-            # 2 sleek rows of 8 spell pills along the bottom edge
-            cols = 8
-            card_w, card_h, gap_x, gap_y = 148, 34, 8, 5
+            cols = 9
+            gap_x, gap_y = 6, 5
+            card_w = max(82, min(158, (self.width - 28 - (cols - 1) * gap_x) // cols))
+            card_h = 34
             total_w = cols * card_w + (cols - 1) * gap_x
             start_x = (self.width - total_w) // 2
             base_y = self.height - (card_h * 2 + gap_y + 10)

@@ -8,8 +8,13 @@ def main() -> None:
         description="Hardware-accelerated 3D Medieval Highland Mage Duel controlled by 1-or-2-hand CV gestures."
     )
     parser.add_argument("--camera", type=int, default=0, help="Webcam device index (default: 0)")
-    parser.add_argument("--width", type=int, default=1280, help="Window width (default: 1280)")
-    parser.add_argument("--height", type=int, default=720, help="Window height (default: 720)")
+    parser.add_argument("--width", type=int, default=1600, help="HD Window width (default: 1600)")
+    parser.add_argument("--height", type=int, default=900, help="HD Window height (default: 900)")
+    parser.add_argument(
+        "--fullhd",
+        action="store_true",
+        help="Launch in 1920x1080 Full HD resolution",
+    )
     parser.add_argument(
         "--demo",
         action="store_true",
@@ -26,17 +31,19 @@ def main() -> None:
         help="Run classic full-screen OpenCV webcam AR overlay mode",
     )
     args = parser.parse_args()
+    w = 1920 if args.fullhd else args.width
+    h = 1080 if args.fullhd else args.height
     if args.ar_overlay:
         from spellcaster.game import run_app
 
-        run_app(camera_index=args.camera, width=args.width, height=args.height, force_demo=args.demo)
+        run_app(camera_index=args.camera, width=w, height=h, force_demo=args.demo)
     elif args.pygame_2d:
         from spellcaster.pygame_game import run_graphical_game
 
         run_graphical_game(
             camera_index=args.camera,
-            width=args.width,
-            height=args.height,
+            width=w,
+            height=h,
             force_demo=args.demo,
         )
     else:
@@ -44,8 +51,8 @@ def main() -> None:
 
         run_panda3d_game(
             camera_index=args.camera,
-            width=args.width,
-            height=args.height,
+            width=w,
+            height=h,
             force_demo=args.demo,
         )
 

@@ -1093,26 +1093,47 @@ class FirstPersonArenaRenderer:
                     pygame.draw.polygon(screen, (155, 235, 255), pts)
                     pygame.draw.polygon(screen, (245, 255, 255), pts, 2)
 
-        elif anim.gesture == GestureType.DUAL_SPIDER:
-            # Astral Supernova (2-Hand Fusion): twin foreground beams converge -> chromatic cosmic shockwave
+        elif anim.gesture in (GestureType.DUAL_SPIDER, GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
+            # Supernova Star / Solar Spirit Sun / Astral Hypernova
             if p < 0.36:
                 ct = p / 0.36
                 lh_origin = (int(self.width * 0.27), int(self.height * 0.78))
-                pygame.draw.line(screen, (245, 110, 255), lh_origin, (tx, ty), 10)
+                pygame.draw.line(screen, (255, 195, 90), lh_origin, (tx, ty), 10)
                 pygame.draw.line(screen, (110, 240, 255), (ox, oy), (tx, ty), 10)
                 pygame.draw.line(screen, (255, 255, 255), lh_origin, (tx, ty), 3)
                 pygame.draw.line(screen, (255, 255, 255), (ox, oy), (tx, ty), 3)
-                core = max(12, int(85 * ct))
-                self._blit_additive_glow(screen, tx, ty, core * 2, (255, 160, 255))
-                pygame.draw.circle(screen, (255, 255, 255), (tx, ty), core // 2)
+                core = max(14, int(92 * ct))
+                self._blit_additive_glow(screen, tx, ty, core * 2, (255, 210, 120))
+                pygame.draw.circle(screen, (255, 252, 220), (tx, ty), core // 2)
             else:
                 st = (p - 0.36) / 0.64
                 fade = 1.0 - st
                 rad_main = int(max(30, self.width * 0.62 * (st ** 0.55)))
-                self._blit_additive_glow(screen, tx, ty, min(320, rad_main), clamp_rgb(245 * fade, 130 * fade, 255 * fade))
-                for off, ring_col in ((0, (255, 120, 245)), (-22, (95, 240, 255)), (-44, (255, 230, 110))):
+                self._blit_additive_glow(screen, tx, ty, min(320, rad_main), clamp_rgb(255 * fade, 210 * fade, 130 * fade))
+                for off, ring_col in ((0, (255, 210, 95)), (-22, (95, 240, 255)), (-44, (255, 120, 245))):
                     rr = max(8, rad_main + off)
                     pygame.draw.circle(screen, clamp_rgb(ring_col[0] * fade, ring_col[1] * fade, ring_col[2] * fade), (tx, ty), rr, max(2, int(7 * fade)))
+
+        elif anim.gesture == GestureType.PINKY_SPARK:
+            fade = max(0.15, 1.0 - p * 0.6)
+            cx_b = int(ox + (tx - ox) * min(1.0, p * 1.2))
+            cy_b = int(oy + (ty - oy) * min(1.0, p * 1.2))
+            orb_r = max(14, int(44 * tsc))
+            self._blit_additive_glow(screen, cx_b, cy_b, orb_r * 2, (70, 210, 255))
+            pygame.draw.circle(screen, (235, 252, 255), (cx_b, cy_b), orb_r // 2)
+            for k in range(6):
+                ang = time_sec * 8.0 + k * (math.pi / 3.0)
+                ex = cx_b + int(math.cos(ang) * orb_r * 1.9)
+                ey = cy_b + int(math.sin(ang) * orb_r * 1.9)
+                bolt = self._jagged_bolt_2d((cx_b, cy_b), (ex, ey), segments=5, jitter=10.0)
+                pygame.draw.lines(screen, clamp_rgb(100 * fade, 230 * fade, 255 * fade), False, bolt, 3)
+                pygame.draw.lines(screen, (255, 255, 255), False, bolt, 1)
+
+        elif anim.gesture in (GestureType.VULCAN_BLADE, GestureType.CLAW_THORN, GestureType.VENOM_MIASMA):
+            fade = math.sin(p * math.pi)
+            rad_e = max(24, int(135 * tsc * max(0.25, fade)))
+            self._blit_additive_glow(screen, tx, ty, rad_e, anim.color_rgb)
+            pygame.draw.circle(screen, anim.color_rgb, (tx, ty), rad_e // 2, 3)
 
     def _jagged_bolt_2d(
         self,

@@ -1,53 +1,58 @@
-# Arcane Hand Caster 3D — Panda3D GPU Medieval Highland CV Spell Game
+# Arcane Hand Caster 3D HD — Panda3D GLSL Medieval Highland CV Spell Game
 
-A hardware-accelerated **3D OpenGL First-Person Medieval Highland Mage Duel** built with **Panda3D**, **MediaPipe HandLandmarker (`num_hands=2`)**, **OpenCV**, and **Pygame-CE**.
-- **True GPU 3D World & Deformable Terrain (`panda_world.py`, `mesh_builder.py`)**: Per-pixel lit 3D heightmap hills, winding cobblestone King's Road, 3D hilltop castle, 3D spinning windmill, 3D articulated monsters, 3D camera-rigged mage gauntlets (with 5 articulated 3D fingers!) & crystal staff, and dynamic GPU `PointLight` spell illumination.
-- **Real 3D Crater Deformation & Environmental Destruction**: Meteors, fireballs, and exploding 3D gunpowder barrels physically carve sunken 3D craters into the terrain mesh, shatter barrels into tumbling 3D wooden planks, ignite 3D oak/pine trees, freeze hills in snow, or heal craters & regrow trees (*Nature's Blessing*).
-- **Hand-Speed Ballistic Pointer & 3D Camera Free-Look**: Real-time CV velocity sensing drives smooth 3D camera yaw/pitch/roll, glowing comet trails, and **+30% Kinetic Sling** power.
+A **1600x900 / 1080p HD OpenGL 3D First-Person Mage Duel** built with **Panda3D**, custom **GLSL 150 Shaders**, **GPU HDR Bloom**, **2048x2048 Real-Time Shadow Mapping**, and **2-Hand MediaPipe CV (`num_hands=2`)**.
+- **HD Procedural Textures, Shadows & Atmospheric Sky (`hd_shaders.py`, `panda_world.py`)**: Mipmapped 8x-anisotropic cobblestone/grass/bark/masonry textures, specular gold & leather materials, real directional sun shadows, GPU Bloom post-processing, and a GLSL Rayleigh/Mie sky shader with drifting volumetric clouds & solar corona.
+- **Authentic High-Voltage 3D Fractal Electricity (`electricity_vfx.py`)**: Real-time recursive midpoint-displacement 3D lightning trunks, forked tendrils, ground Lichtenberg spider-bursts, and spherical Tesla plasma cages rendered via a custom GLSL 150 ionized-core + cobalt/cyan/violet corona shader — re-arcing dynamically every single frame!
+- **Rich Combat Diversity (22 Unlimited Spells, 8 3D Monster Archetypes & Conductive Tesla Pylons)**: Battle **Infernal Imps, Storm Specters, Powder-Keg Goblin Bombers** (explosive chain-reactions!), **Dread Plate Knights** (conductive armor weak to electricity & glaives), **Glacier Wyverns**, **Void Beholders**, **Blight Liches** (summoners), and **Obsidian Golems**, while supercharging roadside **Copper Tesla Pylons** into live arcing lightning sentries!
+- **Multi-Tier Chargeable Attacks (`Tier I -> Tier II -> Tier III OVERCHARGE`)**: Hold poses like **Peace Sign (`[2]` — Giga-Volt Tempest)**, **Pinky Conduit (`[K]` — Tesla Ball Lightning)**, **Star-Pinch `👌` (`[E]` — Supernova Star)**, or **Dual Thumbs-Up (`[F]` — Solar Spirit Sun)** to swell live energy between your hands, then **release or flick** to unleash!
 
-## 16 Unlimited Spells (10 Single-Hand + 6 Two-Hand Fusions — Zero Mana Cost!)
+## 22 Unlimited Spells (14 Single-Hand + 8 Two-Hand Fusions — Zero Mana Cost!)
 
-Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Interactive Illustrated Spell Manual & Live Pose Trainer** with visual finger diagrams and live webcam pose-matching!
+Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Interactive Illustrated Spell Manual & Live Pose Trainer** (including the **CHARGEABLE** filter tab)!
 
-### Single-Hand Spells (`1`–`0`)
-| Key | Hand Gesture | Finger Pattern | Spell | Category |
+### Single-Hand Spells (`1`–`0`, `E, K, T, Y`)
+| Key | Hand Gesture | Finger Pattern | Spell (Hold to Charge ★) | Category |
 |---|---|---|---|---|
-| **`[1]`** | **Index Point** | Index up | **Fireball** | `OFFENSE` |
-| **`[2]`** | **Peace Sign** | Index + Middle up | **Chain Lightning** | `OFFENSE` |
+| **`[1]` ★** | **Index Point** | Index up | **Fireball → Greater Pyroblast → Hellfire Sun** | `OFFENSE` |
+| **`[2]` ★** | **Peace Sign** | Index + Middle up | **Chain Lightning → Arc Overdrive → GIGA-VOLT TEMPEST** | `OFFENSE` |
 | **`[3]`** | **Open Palm** | All 5 fingers open | **Arcane Shield** | `DEFENSE` |
-| **`[4]`** | **Closed Fist** | All fingers curled | **Meteor Slam** | `AOE OFFENSE` |
+| **`[4]` ★** | **Closed Fist** | All fingers curled | **Meteor Slam → Twin Bolide → Extinction Asteroid** | `AOE OFFENSE` |
 | **`[5]`** | **Rock / Horns** | Index + Pinky up | **Frost Nova** | `CROWD CONTROL` |
 | **`[6]`** | **Thumbs Up** | Only Thumb extended | **Nature's Blessing** | `SUPPORT` |
-| **`[7]`** | **Arcane Sign (ILY)** | Thumb + Index + Pinky | **Void Singularity** | `ULTIMATE` |
-| **`[8]`** | **Solar L-Sign** | Thumb + Index (`L`) | **Solar Lance** | `SOLAR BEAM` |
+| **`[7]` ★** | **Arcane Sign (ILY)** | Thumb + Index + Pinky | **Void Singularity → Event Horizon → Quasar Collapse** | `ULTIMATE` |
+| **`[8]` ★** | **Solar L-Sign** | Thumb + Index (`L`) | **Solar Lance → Sunburst Beam → Hyperion Obliterator** | `SOLAR BEAM` |
 | **`[9]`** | **Trident Three** | Index + Middle + Ring | **Cyclone Tempest** | `CROWD CONTROL` |
 | **`[0]`** | **Astral Shaka** | Thumb + Pinky out | **Arcane Missiles** | `OFFENSE` |
+| **`[E]` ★** | **Star-Pinch (`👌`)** | Pinch Thumb+Index; 3 Up | **Supernova Star** (*White Dwarf → Red Giant → SUPERNOVA STAR*) | `CHARGEABLE STAR` |
+| **`[K]` ★** | **Pinky Conduit** | Only Pinky up | **Tesla Ball Lightning** (*Spark Orb → Tesla Sphere → THUNDERHEAD CORE*) | `CHARGEABLE STAR` |
+| **`[T]`** | **Vulcan Split-V** | 4 Fingers Up + Mid/Ring Split | **Phantom Glaives** (*3 boomerang blades — pierces knight armor!*) | `OFFENSE` |
+| **`[Y]`** | **Twin Fang** | Middle + Ring up | **Crimson Bramble** (*Thorny root snare + vitality siphon!*) | `CROWD CONTROL` |
 
-### Two-Handed Archmage Fusion Spells (`Z, X, V, B, N, G`)
+### Two-Handed Archmage Fusion & Chargeable Spells (`Z, X, V, B, N, G, F, U`)
 | Key | Two-Hand Pose | Spell | Animated Cataclysm |
 |---|---|---|---|
 | **`[Z]`** | **Both Hands: Open Palm** | **Tidal Tsunami** | Valley-wide foaming ocean wave + shield + douses fires |
 | **`[X]`** | **Both Hands: Closed Fist** | **Cataclysm Starfall** | 6 blazing meteors cratering hills & road |
-| **`[V]`** | **Both Hands: Peace Sign** | **Heaven's Judgment** | 5 sky-splitting divine lightning pillars |
+| **`[V]`** | **Both Hands: Peace Sign** | **Heaven's Judgment** | Sky-splitting fractal thunderbolts + energizes all Tesla Pylons |
 | **`[B]`** | **Point + Open Palm** | **Dragon Firestorm** | Colossal roaring fire-tornado column |
 | **`[N]`** | **Both Hands: Horns** | **Absolute Zero** | Diamond-dust blizzard + glacier monolith wall |
-| **`[G]`** | **Both Hands: Arcane Sign** | **Astral Supernova** | Twin hand beams converge into a cosmic shockwave |
+| **`[G]` ★** | **Both Hands: Arcane Sign** | **Astral Hypernova** | Chargeable twin-beam convergence into a cosmic hypernova |
+| **`[F]` ★** | **Both Hands: Thumbs Up / L** | **Solar Spirit Sun** | Chargeable overhead Spirit Sun crashing down in golden bloom |
+| **`[U]`** | **Both Hands: Shaka / Pinky** | **Emerald Plague Storm** | Corrosive alchemical acid miasma clouds melting armor & poisoning foes |
 
-## Run the Graphical Video Game
+## Run the HD 3D Game
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
+# Or launch in 1920x1080 Full HD:
+.\.venv\Scripts\python.exe main.py --fullhd
 ```
 
-### Options & In-Game Controls
-- `--camera 0` — Webcam device index (default `0`).
-- `--demo` — Play without a webcam using mouse aim + hold keys `1`–`7`.
-- `--ar-overlay` — Launch classic full-screen OpenCV webcam AR mode.
-- **`1`–`7`** — Hold any number key to charge & cast spells anytime (works alongside webcam too).
-- **`C`** — Toggle Picture-in-Picture webcam mirror.
-- **`H`** — Toggle bottom Spell Grimoire hotbar.
-- **`R`** — Restart duel.
-- **`Q` / `ESC`** — Quit.
+### Controls
+- **`F11`** — Toggle Fullscreen HD.
+- **`M` / `TAB`** — Open/Close Illustrated Spell Manual & Live Pose Trainer.
+- **`1–0, E, K, T, Y, Z, X, V, B, N, G, F, U`** — Hold to charge / cast all 22 spells anytime alongside webcam.
+- **`C`** / **`H`** / **`R`** / **`ESC`** — Toggle Camera PiP / Toggle Spellbar / Restart / Quit.
 
 ## Run Tests
 

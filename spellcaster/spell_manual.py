@@ -96,9 +96,9 @@ def draw_hand_pose_diagram(
 
 
 class SpellManualUI:
-    """Interactive medieval Academy Grimoire for learning all 16 single-hand & two-hand spells."""
+    """Interactive medieval Academy Grimoire for learning all 22 single-hand, two-hand & chargeable spells."""
 
-    TABS = ("ALL SPELLS (16)", "1-HAND POSES (10)", "2-HAND FUSIONS (6)")
+    TABS = ("ALL (22)", "1-HAND (14)", "2-HAND (8)", "CHARGEABLE")
 
     def __init__(self, width: int, height: int) -> None:
         self.width = width
@@ -122,6 +122,8 @@ class SpellManualUI:
             return list(SINGLE_HAND_SPELLS.values())
         if self.tab_index == 2:
             return list(TWO_HAND_SPELLS.values())
+        if self.tab_index == 3:
+            return [sp for sp in SPELLS_BY_GESTURE.values() if sp.is_chargeable]
         return list(SPELLS_BY_GESTURE.values())
 
     def selected_spell(self) -> SpellSpec:
@@ -218,7 +220,8 @@ class SpellManualUI:
 
         # Tabs on top of Left Page
         self._tab_rects.clear()
-        tab_w = (left_page.width - 24) // 3
+        n_tabs = len(self.TABS)
+        tab_w = (left_page.width - 16 - (n_tabs - 1) * 4) // n_tabs
         for t_i, tab_name in enumerate(self.TABS):
             tr = pygame.Rect(left_page.x + 8 + t_i * (tab_w + 4), left_page.y + 10, tab_w, 30)
             is_sel = t_i == self.tab_index
@@ -228,21 +231,24 @@ class SpellManualUI:
             screen.blit(tl, (tr.centerx - tl.get_width() // 2, tr.y + 6))
             self._tab_rects.append((tr, t_i))
 
-        # 2-Column Spell Grid inside Left Page
+        # 2-Column Spell Grid inside Left Page (adaptive height for 22+ spells)
         spells = self.current_spell_list()
         selected_sp = self.selected_spell()
         self._card_rects.clear()
 
         cols = 2
+        n_rows = max(1, (len(spells) + cols - 1) // cols)
         col_w = (left_page.width - 28) // cols
-        row_h = 56
-        grid_top = left_page.y + 50
+        grid_top = left_page.y + 46
+        avail_h = left_page.bottom - grid_top - 8
+        gap_y = 4
+        row_h = min(52, max(34, (avail_h - (n_rows - 1) * gap_y) // n_rows))
 
         for idx, sp in enumerate(spells):
             r_i = idx // cols
             c_i = idx % cols
             cx_card = left_page.x + 10 + c_i * (col_w + 8)
-            cy_card = grid_top + r_i * (row_h + 6)
+            cy_card = grid_top + r_i * (row_h + gap_y)
             if cy_card + row_h > left_page.bottom - 8:
                 break
             rect = pygame.Rect(cx_card, cy_card, col_w, row_h)
@@ -256,12 +262,13 @@ class SpellManualUI:
             pygame.draw.rect(screen, bg_col, rect, border_radius=8)
             pygame.draw.rect(screen, sp_rgb if (is_cur or is_live_match) else (105, 86, 58), rect, 2 if is_cur else 1, border_radius=8)
 
-            # Color gem + title + pose label
-            pygame.draw.circle(screen, sp_rgb, (rect.x + 14, rect.y + 18), 6)
+            # Color gem + title + pose label (compact layout so 11 rows fit cleanly at 720p & 900p+)
+            compact = row_h < 46
+            pygame.draw.circle(screen, sp_rgb, (rect.x + 13, rect.y + (13 if compact else 16)), 5)
             name_txt = f"[{sp.key_hint}] {sp.spell_name}"
-            screen.blit(self.font_xs.render(name_txt, True, (255, 246, 225)), (rect.x + 26, rect.y + 8))
+            screen.blit(self.font_xs.render(name_txt, True, (255, 246, 225)), (rect.x + 24, rect.y + (3 if compact else 6)))
             tag_prefix = "2H " if sp.is_two_handed else "1H "
-            screen.blit(self.font_xs.render(tag_prefix + sp.gesture_label, True, sp_rgb), (rect.x + 12, rect.y + 30))
+            screen.blit(self.font_xs.render(tag_prefix + sp.gesture_label, True, sp_rgb), (rect.x + 12, rect.y + (20 if compact else 26)))
             self._card_rects.append((rect, idx))
 
         # --- RIGHT PAGE: Detailed Spell Blueprint + Visual Finger Diagram + Live Webcam Trainer ---
@@ -276,13 +283,32 @@ class SpellManualUI:
         sub_line = f"{mode_badge}  •  {selected_sp.element}  •  UNLIMITED CASTING  •  Key [{selected_sp.key_hint}]"
         screen.blit(self.font_xs.render(sub_line, True, (245, 218, 135)), (rx, ry + 36))
 
-        # Description & Stats
-        screen.blit(self.font_sm.render(selected_sp.description, True, (238, 230, 215)), (rx, ry + 62))
-        stats_txt = (
-            f"Power: {int(selected_sp.damage)}   |   Area Radius: {int(selected_sp.radius)}   |   "
-            f"Charge: {selected_sp.charge_time:.2f}s   |   Recast: {selected_sp.cooldown:.2f}s"
-        )
-        screen.blit(self.font_xs.render(stats_txt, True, (195, 215, 185)), (rx, ry + 90))
+        # Description (word-wrapped cleanly inside right page) & Chargeable Tier Progression Stats
+        words = selected_sp.description.split()
+        lines: List[str] = []
+        cur_line = ""
+        for w_tok in words:
+            cand = f"{cur_line} {w_tok}".strip()
+            if self.font_xs.size(cand)[0] <= rw or not cur_line:
+                cur_line = cand
+            else:
+                lines.append(cur_line)
+                cur_line = w_tok
+        if cur_line:
+            lines.append(cur_line)
+        for l_idx, l_str in enumerate(lines[:2]):
+            screen.blit(self.font_xs.render(l_str, True, (238, 230, 215)), (rx, ry + 58 + l_idx * 16))
+        if selected_sp.is_chargeable and any(selected_sp.tier_names):
+            t1, t2, t3 = selected_sp.tier_names
+            stats_txt = f"HOLD TO CHARGE:  Tier I [{t1}]  ->  Tier II [{t2}]  ->  Tier III [{t3} 2.8x!]"
+            stats_col = (255, 220, 110)
+        else:
+            stats_txt = (
+                f"Power: {int(selected_sp.damage)}   |   Area Radius: {int(selected_sp.radius)}   |   "
+                f"Charge: {selected_sp.charge_time:.2f}s   |   Recast: {selected_sp.cooldown:.2f}s"
+            )
+            stats_col = (195, 215, 185)
+        screen.blit(self.font_xs.render(stats_txt, True, stats_col), (rx, ry + 94))
 
         # Visual Anatomical Hand Pose Blueprint Box
         diag_box = pygame.Rect(rx, ry + 118, rw, 178)

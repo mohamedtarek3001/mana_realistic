@@ -144,8 +144,19 @@ def classify_hand_landmarks(
     pinky = states["pinky"]
     palm_size = max(_dist(points[0], points[9]), _dist(points[5], points[17]), 1.0)
 
-    # 1. Open Palm (all 4 fingers up; bonus confidence when thumb is also open)
+    # 0. Star-Pinch / OK Sign (Thumb + Index pinched/curled while Middle + Ring + Pinky fan upward!)
+    pinch_dist = _dist(points[4], points[8]) / palm_size
+    if middle and ring and pinky and (not index or pinch_dist < 0.42):
+        if pinch_dist < 0.55 or not index:
+            return GestureType.STAR_PINCH, 0.95, states
+
+    # 1. All 4 fingers up -> Vulcan Split-V (🖖: Index+Middle paired, Ring+Pinky paired, wide Mid-Ring V-split) vs Open Palm
     if index and middle and ring and pinky:
+        mid_ring_gap = _dist(points[12], points[16]) / palm_size
+        idx_mid_gap = _dist(points[8], points[12]) / palm_size
+        ring_pinky_gap = _dist(points[16], points[20]) / palm_size
+        if mid_ring_gap > max(0.42, max(idx_mid_gap, ring_pinky_gap) * 1.45):
+            return GestureType.VULCAN_BLADE, 0.94, states
         return GestureType.OPEN_PALM, (0.98 if thumb else 0.88), states
 
     # 2. All 4 non-thumb fingers curled -> Thumbs Up vs Closed Fist
@@ -154,9 +165,15 @@ def classify_hand_landmarks(
             return GestureType.THUMBS_UP, 0.95, states
         return GestureType.FIST, 0.95, states
 
-    # 3. Shaka / Astral Call (Thumb + Pinky extended, Index + Middle + Ring curled)
-    if thumb and not index and not middle and not ring and pinky:
-        return GestureType.SHAKA, 0.94, states
+    # 3. Shaka (Thumb + Pinky) vs Pinky Spark (Only Pinky extended!)
+    if not index and not middle and not ring and pinky:
+        if thumb:
+            return GestureType.SHAKA, 0.94, states
+        return GestureType.PINKY_SPARK, 0.93, states
+
+    # 3b. Twin Fang / Crimson Bramble (Middle + Ring extended, Index + Pinky curled)
+    if not index and middle and ring and not pinky:
+        return GestureType.CLAW_THORN, 0.92, states
 
     # 4. Index + Pinky up, Middle + Ring curled -> Spider/Arcane Sign (thumb out) vs Horns (thumb in)
     if index and not middle and not ring and pinky:

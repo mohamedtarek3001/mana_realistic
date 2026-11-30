@@ -1,0 +1,400 @@
+"""Unit tests for hand gesture classification, rotation invariance, detector, and spell game engine."""
+
+import math
+from typing import List, Tuple
+import unittest
+
+import numpy as np
+
+from spellcaster.game import Enemy, SpellCasterGame, build_synthetic_hand_detection
+from spellcaster.gesture_detector import (
+    GestureSmoother,
+    HandGestureDetector,
+    classify_hand_landmarks,
+)
+from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellCategory
+
+
+def make_hand_landmarks(
+    thumb: bool,
+    index: bool,
+    middle: bool,
+    ring: bool,
+    pinky: bool,
+    angle_rad: float = 0.0,
+) -> List[Tuple[float, float]]:
+    """Construct realistic 21-point 2D hand landmarks with optional 2D rotation."""
+    pts: List[Tuple[float, float]] = [(0.0, 0.0)] * 21
+    # Wrist at (300, 400)
+    wx, wy = 300.0, 400.0
+    pts[0] = (wx, wy)
+
+    # Thumb chain (1..4)
+    pts[1] = (wx - 32.0, wy - 20.0)
+    pts[2] = (wx - 56.0, wy - 48.0)
+    if thumb:
+        pts[3] = (wx - 82.0, wy - 76.0)
+        pts[4] = (wx - 108.0, wy - 104.0)
+    else:
+        # Folded across palm near index/middle MCP
+        pts[3] = (wx - 30.0, wy - 72.0)
+        pts[4] = (wx - 8.0, wy - 78.0)
+
+    finger_specs = [
+        (5, -34.0, -95.0, index),
+        (9, -10.0, -102.0, middle),
+        (13, 14.0, -98.0, ring),
+        (17, 36.0, -88.0, pinky),
+    ]
+    for mcp_idx, dx, dy, is_open in finger_specs:
+        mx, my = wx + dx, wy + dy
+        pts[mcp_idx] = (mx, my)
+        if is_open:
+            pts[mcp_idx + 1] = (mx, my - 34.0)
+            pts[mcp_idx + 2] = (mx, my - 62.0)
+            pts[mcp_idx + 3] = (mx, my - 88.0)
+        else:
+            # Curled finger: PIP goes slightly up, DIP & TIP fold back toward palm
+            pts[mcp_idx + 1] = (mx, my - 22.0)
+            pts[mcp_idx + 2] = (mx + 2.0, my - 4.0)
+            pts[mcp_idx + 3] = (mx + 3.0, my + 14.0)
+
+    if abs(angle_rad) > 1e-6:
+        cos_a, sin_a = math.cos(angle_rad), math.sin(angle_rad)
+        rotated: List[Tuple[float, float]] = []
+        for x, y in pts:
+            rx = wx + (x - wx) * cos_a - (y - wy) * sin_a
+            ry = wy + (x - wx) * sin_a + (y - wy) * cos_a
+            rotated.append((rx, ry))
+        return rotated
+    return pts
+
+
+class TestGestureClassification(unittest.TestCase):
+    def test_all_ten_single_hand_poses_and_six_dual_fusions(self) -> None:
+        from spellcaster.spells import resolve_dual_hand_gesture
+
+        cases = [
+            ((False, True, False, False, False), GestureType.POINT, SpellCategory.OFFENSE),
+            ((True, True, False, False, False), GestureType.L_SIGN, SpellCategory.BEAM),
+            ((False, True, True, False, False), GestureType.PEACE, SpellCategory.OFFENSE),
+            ((False, True, True, True, False), GestureType.THREE_FINGERS, SpellCategory.CROWD_CONTROL),
+            ((True, True, True, True, True), GestureType.OPEN_PALM, SpellCategory.DEFENSE),
+            ((False, False, False, False, False), GestureType.FIST, SpellCategory.AOE_OFFENSE),
+            ((False, True, False, False, True), GestureType.HORNS, SpellCategory.CROWD_CONTROL),
+            ((True, False, False, False, False), GestureType.THUMBS_UP, SpellCategory.SUPPORT),
+            ((True, False, False, False, True), GestureType.SHAKA, SpellCategory.OFFENSE),
+            ((True, True, False, False, True), GestureType.SPIDER, SpellCategory.ULTIMATE),
+        ]
+        for flags, expected_gesture, expected_category in cases:
+            with self.subTest(expected=expected_gesture):
+                pts = make_hand_landmarks(*flags)
+                gesture, conf, _ = classify_hand_landmarks(pts)
+                self.assertEqual(gesture, expected_gesture)
+                self.assertGreaterEqual(conf, 0.85)
+                spec = SPELLS_BY_GESTURE[gesture]
+                self.assertEqual(spec.category, expected_category)
+                self.assertEqual(spec.mana_cost, 0.0)
+
+        # Verify all 6 Two-Handed Fusion combos
+        fusion_pairs = [
+            ((GestureType.OPEN_PALM, GestureType.OPEN_PALM), GestureType.DUAL_PALM),
+            ((GestureType.FIST, GestureType.FIST), GestureType.DUAL_FIST),
+            ((GestureType.PEACE, GestureType.PEACE), GestureType.DUAL_PEACE),
+            ((GestureType.POINT, GestureType.OPEN_PALM), GestureType.FIRESTORM_FUSION),
+            ((GestureType.HORNS, GestureType.HORNS), GestureType.DUAL_HORNS),
+            ((GestureType.SPIDER, GestureType.SPIDER), GestureType.DUAL_SPIDER),
+        ]
+        for (g1, g2), expected_fusion in fusion_pairs:
+            self.assertEqual(resolve_dual_hand_gesture(g1, g2), expected_fusion)
+            self.assertEqual(SPELLS_BY_GESTURE[expected_fusion].mana_cost, 0.0)
+            self.assertTrue(SPELLS_BY_GESTURE[expected_fusion].is_two_handed)
+
+    def test_rotation_invariance(self) -> None:
+        for deg in (-60, -30, 30, 75, 120):
+            pts = make_hand_landmarks(False, True, True, False, False, angle_rad=math.radians(deg))
+            gesture, _, _ = classify_hand_landmarks(pts)
+            self.assertEqual(gesture, GestureType.PEACE, f"Failed at rotation {deg} deg")
+
+    def test_temporal_smoother_filters_single_frame_glitch(self) -> None:
+        smoother = GestureSmoother(window_size=5)
+        for _ in range(3):
+            g, _, _ = smoother.update(GestureType.OPEN_PALM, (200, 200))
+        self.assertEqual(g, GestureType.OPEN_PALM)
+
+        # Single noisy frame should not hijack the stabilized gesture
+        g_glitch, _, aim = smoother.update(GestureType.HORNS, (220, 220))
+        self.assertEqual(g_glitch, GestureType.OPEN_PALM)
+        self.assertTrue(200 < aim[0] < 220)
+
+
+class TestDetectorAndGameEngine(unittest.TestCase):
+    def test_mediapipe_detector_runs_on_blank_frame(self) -> None:
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        with HandGestureDetector(num_hands=2) as detector:
+            hands = detector.detect_hands(frame, timestamp_ms=33)
+            self.assertEqual(hands, [])
+            res = detector.detect(frame, timestamp_ms=66)
+            self.assertIsNone(res)
+
+    def test_each_spell_casts_and_renders_cleanly(self) -> None:
+        game = SpellCasterGame(width=800, height=600, rng_seed=42)
+        base_frame = np.zeros((600, 800, 3), dtype=np.uint8)
+
+        for gesture, spec in SPELLS_BY_GESTURE.items():
+            game.reset()
+            game.hp = 60.0
+            game.mana = 100.0
+            game.enemies.append(
+                Enemy(
+                    x=400.0,
+                    y=260.0,
+                    vx=0.0,
+                    vy=20.0,
+                    hp=100.0,
+                    max_hp=100.0,
+                    speed=20.0,
+                    radius=22,
+                    name="Test Dummy",
+                    color_bgr=(100, 100, 220),
+                    damage=10.0,
+                    score_value=100,
+                )
+            )
+            det = build_synthetic_hand_detection(gesture, (400, 260))
+            cast_result = None
+            # Step in small increments until charge completes
+            for _ in range(12):
+                res = game.step(0.06, det)
+                if res is not None:
+                    cast_result = res
+                    break
+
+            self.assertEqual(cast_result, spec, f"Spell for {gesture} did not cast")
+            self.assertGreater(game.cooldowns[gesture], 0.0)
+
+            rendered = game.render(base_frame, det, demo_mode=True)
+            self.assertEqual(rendered.shape, (600, 800, 3))
+            self.assertEqual(rendered.dtype, np.uint8)
+
+    def test_first_person_pygame_duel_all_spells_and_animations(self) -> None:
+        import os
+
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        import pygame
+
+        from spellcaster.fp_renderer import Monster3D
+        from spellcaster.pygame_game import FirstPersonMageGame
+
+        pygame.init()
+        surface = pygame.Surface((1280, 720))
+        fp_game = FirstPersonMageGame(width=1280, height=720, enable_audio=False, rng_seed=99)
+        fake_pip = np.zeros((165, 260, 3), dtype=np.uint8)
+
+        monster_kinds = ["imp", "specter", "golem", "beholder"]
+        for idx, (gesture, spec) in enumerate(SPELLS_BY_GESTURE.items()):
+            fp_game.reset()
+            fp_game.hp = 65.0
+            fp_game.mana = 100.0
+            kind = monster_kinds[idx % len(monster_kinds)]
+            dummy = Monster3D(
+                kind=kind,
+                name=f"Test {kind}",
+                lane_x=0.0,
+                z=0.45,
+                hp=120.0,
+                max_hp=120.0,
+                speed_z=0.02,
+                strafe_amp=0.0,
+                strafe_freq=1.0,
+                base_radius=36,
+                color_rgb=(220, 80, 70),
+                attack_damage=12.0,
+                score_value=100,
+            )
+            fp_game.monsters.append(dummy)
+
+            det = build_synthetic_hand_detection(gesture, (640, 360))
+            cast_spec = None
+            for _ in range(14):
+                res = fp_game.step(0.05, active_gesture=gesture, target_norm_aim=(0.5, 0.45))
+                if res is not None:
+                    cast_spec = res
+                    break
+
+            self.assertEqual(cast_spec, spec, f"First-person spell {gesture} failed to cast")
+            self.assertGreaterEqual(len(fp_game.spell_anims), 1)
+
+            # Advance through early, mid, and late animation stages & render every frame
+            for _ in range(18):
+                fp_game.step(0.06, active_gesture=GestureType.NONE, target_norm_aim=(0.5, 0.45))
+                fp_game.render(
+                    surface,
+                    active_gesture=gesture,
+                    detection=det,
+                    preview_rgb=fake_pip,
+                    camera_active=True,
+                )
+
+            if gesture in (
+                GestureType.POINT,
+                GestureType.L_SIGN,
+                GestureType.PEACE,
+                GestureType.THREE_FINGERS,
+                GestureType.SHAKA,
+                GestureType.FIST,
+                GestureType.HORNS,
+                GestureType.DUAL_FIST,
+                GestureType.DUAL_PEACE,
+                GestureType.FIRESTORM_FUSION,
+                GestureType.DUAL_HORNS,
+                GestureType.DUAL_SPIDER,
+            ):
+                self.assertLess(dummy.hp, 120.0, f"Monster took no damage from {spec.spell_name}")
+            elif gesture == GestureType.THUMBS_UP:
+                self.assertGreater(fp_game.hp, 65.0)
+            elif gesture in (GestureType.OPEN_PALM, GestureType.DUAL_PALM):
+                self.assertGreater(fp_game.shield_timer, 0.0)
+
+        # Verify Interactive Illustrated Spell Manual renders all tabs & hand diagrams cleanly
+        fp_game.manual.toggle()
+        self.assertTrue(fp_game.manual.is_open)
+        for tab_i in range(3):
+            fp_game.manual.tab_index = tab_i
+            for s_i in range(len(fp_game.manual.current_spell_list())):
+                fp_game.manual.selected_idx = s_i
+                sel = fp_game.manual.selected_spell()
+                fp_game.render(
+                    surface,
+                    active_gesture=sel.gesture,
+                    detection=det,
+                    preview_rgb=fake_pip,
+                    camera_active=True,
+                    hands=[det, det] if sel.is_two_handed else [det],
+                )
+
+    def test_hand_speed_pointer_drag_and_environmental_damage(self) -> None:
+        import os
+
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        import pygame
+
+        from spellcaster.fp_renderer import EnvProp3D, Monster3D
+        from spellcaster.pygame_game import FirstPersonMageGame
+
+        pygame.init()
+        fp_game = FirstPersonMageGame(width=1280, height=720, enable_audio=False, rng_seed=12)
+
+        # 1. Micro-tremor deadzone (<0.035) keeps pointer steady without jitter
+        start_x = fp_game.smooth_aim_norm[0]
+        fp_game.step(0.05, GestureType.NONE, (0.501, 0.48), hand_velocity=(0.01, 0.0), hand_speed=0.01)
+        tiny_delta = abs(fp_game.smooth_aim_norm[0] - start_x)
+
+        # 2. Fast hand sweep produces much larger ballistic pointer displacement + camera parallax yaw
+        fp_game.reset()
+        fp_game.step(0.05, GestureType.NONE, (0.72, 0.48), hand_velocity=(1.8, 0.0), hand_speed=1.8)
+        fast_delta = fp_game.smooth_aim_norm[0] - 0.5
+        self.assertGreater(fast_delta, tiny_delta * 15.0)
+        self.assertGreater(fp_game.cam_yaw, 0.0)
+
+        # 3. Environmental damage: powder barrel detonation + oak tree ignition + Nature's Blessing regrowth
+        fp_game.reset()
+        barrel = EnvProp3D(kind="powder_barrel", lane_x=0.0, z=0.45, hp=25.0, max_hp=25.0)
+        oak = EnvProp3D(kind="oak_tree", lane_x=0.12, z=0.45, hp=70.0, max_hp=70.0)
+        fp_game.env_props = [barrel, oak]
+        monster = Monster3D(
+            kind="imp",
+            name="Road Imp",
+            lane_x=0.05,
+            z=0.45,
+            hp=90.0,
+            max_hp=90.0,
+            speed_z=0.0,
+            strafe_amp=0.0,
+            strafe_freq=1.0,
+            base_radius=34,
+            color_rgb=(240, 75, 50),
+            attack_damage=10.0,
+            score_value=100,
+        )
+        fp_game.monsters = [monster]
+
+        # Cast Meteor Slam at (0.0, 0.45) -> shatters barrel, ignites/chars oak, spawns craters, blasts monster
+        fp_game._apply_environmental_spell_effect(GestureType.FIST, lane_x=0.0, z=0.45, radius=0.50)
+        self.assertTrue(barrel.destroyed)
+        self.assertTrue(oak.destroyed or oak.burn_timer > 0.0)
+        self.assertGreaterEqual(len(fp_game.terrain_scars), 1)
+        self.assertLess(monster.hp, 90.0, "Exploding medieval powder barrel should damage nearby monsters")
+
+        # Cast Nature's Blessing -> regrows destroyed/burned oak tree and creates wildflower bloom scar
+        fp_game._apply_environmental_spell_effect(GestureType.THUMBS_UP, lane_x=0.0, z=0.45, radius=0.80)
+        self.assertFalse(oak.destroyed)
+        self.assertEqual(oak.burn_timer, 0.0)
+        self.assertTrue(any(s.kind == "bloom" for s in fp_game.terrain_scars))
+
+    def test_panda3d_gpu_engine_all_16_spells_and_3d_terrain_craters(self) -> None:
+        from spellcaster.panda_game import Panda3DMageDuelApp
+        from spellcaster.panda_spells_and_actors import Monster3DActor
+
+        app = Panda3DMageDuelApp(width=800, height=600, headless=True, enable_audio=False)
+        try:
+            # 1. Verify deformable 3D terrain crater carving + Nature's Blessing 3D restoration
+            tx, ty = 0.0, 30.0
+            orig_h = app.world.terrain.get_height_at(tx, ty)
+            app._apply_3d_environmental_effect(GestureType.FIST, tx, ty, radius=11.0)
+            crater_h = app.world.terrain.get_height_at(tx, ty)
+            self.assertLess(crater_h, orig_h - 0.5, "3D terrain mesh should physically sink into a crater")
+
+            app._apply_3d_environmental_effect(GestureType.THUMBS_UP, tx, ty, radius=18.0)
+            healed_h = app.world.terrain.get_height_at(tx, ty)
+            self.assertGreater(healed_h, crater_h + 0.3, "Nature's Blessing should heal 3D sunken craters")
+
+            # 2. Verify all 16 single-hand & two-hand fusion spells cast & render on OpenGL GPU
+            fake_pip = np.zeros((165, 260, 3), dtype=np.uint8)
+            for idx, (gesture, spec) in enumerate(SPELLS_BY_GESTURE.items()):
+                app.reset_game()
+                app.hp = 60.0
+                kind = ["imp", "specter", "golem", "beholder"][idx % 4]
+                m = Monster3DActor(
+                    parent=app.monsters_root,
+                    kind=kind,
+                    name=f"3D {kind}",
+                    x=0.0,
+                    y=38.0,
+                    hp=140.0,
+                    speed_y=1.0,
+                    attack_damage=10.0,
+                    score_value=100,
+                )
+                app.monsters.append(m)
+
+                cast_res = None
+                for _ in range(14):
+                    res = app.step(
+                        0.05,
+                        active_gesture=gesture,
+                        target_norm_aim=(0.5, 0.65),
+                        hand_velocity=(1.1, 0.0),
+                        hand_speed=1.1,
+                        preview_rgb=fake_pip,
+                        camera_active=True,
+                    )
+                    if res is not None:
+                        cast_res = res
+                        break
+
+                self.assertEqual(cast_res, spec, f"Panda3D failed to cast {gesture}")
+                for _ in range(12):
+                    app.step(0.06, GestureType.NONE, (0.5, 0.65))
+                app.base.graphicsEngine.renderFrame()
+
+            # 3. Verify Spell Manual OpenGL overlay renders cleanly
+            app.manual.toggle()
+            app.step(0.03, GestureType.DUAL_SPIDER, (0.5, 0.5), preview_rgb=fake_pip, camera_active=True)
+            app.base.graphicsEngine.renderFrame()
+        finally:
+            app.destroy()
+
+
+if __name__ == "__main__":
+    unittest.main()

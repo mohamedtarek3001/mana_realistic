@@ -1,0 +1,5 @@
+opencv-python>=4.10.0
+mediapipe>=0.10.14
+numpy>=1.26.0
+pygame-ce>=2.5.0
+panda3d>=1.10.14

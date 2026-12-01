@@ -534,6 +534,134 @@ class Monster3DActor:
 class FirstPersonMageRig3D:
     """Camera-parented 3D Satoru Gojo Dual-Hand Sorcerer Rig (Jujutsu High navy sleeves, 10 articulated fingers, Red+Blue->Purple fusion)."""
 
+    # Per-joint flexion (degrees) when a finger is fully curled: MCP, PIP, DIP
+    FINGER_CURL_DEG = (74.0, 98.0, 64.0)
+    THUMB_BASE_ROLL = 40.0
+
+    @staticmethod
+    def _build_anatomical_hand(
+        palm_root: NodePath,
+        is_right: bool,
+        assets: "HDAssetLibrary",
+        skin_col: RGBA,
+    ) -> Tuple[List[List[NodePath]], NodePath]:
+        """Rounded palm, knuckles, 3-phalanx fingers with joint caps and nails.
+        Returns joint chains ([thumb, index, middle, ring, pinky]) and the index fingertip node."""
+        skin_mat = assets.materials["skin"]
+        nail_col = (1.0, 0.88, 0.86, 1.0)
+        knuckle_col = (skin_col[0] * 0.97, skin_col[1] * 0.93, skin_col[2] * 0.92, 1.0)
+        sx = 1.0 if is_right else -1.0  # thumb sits on -X for the right hand, +X for the left
+
+        def skin_part(np_: NodePath) -> NodePath:
+            np_.setMaterial(skin_mat)
+            return np_
+
+        # Palm: slab + rounded heel + softened sides
+        palm = skin_part(make_box_node("palm_slab", 0.30, 0.095, 0.25, color=skin_col))
+        palm.setPos(0.0, 0.0, 0.07)
+        palm.reparentTo(palm_root)
+        heel = skin_part(make_sphere_node("palm_heel", 0.5, 10, 14, color=skin_col))
+        heel.setScale(0.17, 0.062, 0.09)
+        heel.setPos(0.0, 0.0, 0.08)
+        heel.reparentTo(palm_root)
+        for side_x in (-0.145, 0.145):
+            edge = skin_part(make_cylinder_node("palm_edge", 0.048, 0.044, 0.24, slices=10, color=skin_col))
+            edge.setScale(1.0, 0.98, 1.0)
+            edge.setPos(side_x, 0.0, 0.07)
+            edge.reparentTo(palm_root)
+        thenar = skin_part(make_sphere_node("thenar", 0.5, 10, 12, color=skin_col))
+        thenar.setScale(0.085, 0.07, 0.12)
+        thenar.setPos(-0.10 * sx, 0.01, 0.13)
+        thenar.reparentTo(palm_root)
+
+        chains: List[List[NodePath]] = []
+
+        # Thumb: CMC (abduct + curl) -> proximal -> IP -> distal + nail
+        cmc = palm_root.attachNewNode("thumb_cmc")
+        cmc.setPos(-0.14 * sx, -0.005, 0.11)
+        cmc.setR(FirstPersonMageRig3D.THUMB_BASE_ROLL * sx)
+        seg1 = skin_part(make_cylinder_node("thumb_prox", 0.047, 0.041, 0.13, slices=12, color=skin_col))
+        seg1.reparentTo(cmc)
+        ip = cmc.attachNewNode("thumb_ip")
+        ip.setPos(0.0, 0.0, 0.13)
+        skin_part(make_sphere_node("thumb_ip_cap", 0.041, 10, 12, color=knuckle_col)).reparentTo(ip)
+        seg2 = skin_part(make_cylinder_node("thumb_dist", 0.040, 0.034, 0.10, slices=12, color=skin_col))
+        seg2.reparentTo(ip)
+        tip_cap = skin_part(make_sphere_node("thumb_tip", 0.034, 10, 12, color=skin_col))
+        tip_cap.setPos(0.0, 0.0, 0.10)
+        tip_cap.reparentTo(ip)
+        nail = make_box_node("thumb_nail", 0.046, 0.012, 0.05, color=nail_col)
+        nail.setMaterial(skin_mat)
+        nail.setPos(0.0, -0.036, 0.055)
+        nail.reparentTo(ip)
+        chains.append([cmc, ip])
+
+        # Index / Middle / Ring / Pinky (x offset, phalanx lengths, base radius)
+        finger_specs = [
+            (-0.105, (0.135, 0.090, 0.075), 0.043),
+            (-0.035, (0.150, 0.100, 0.080), 0.044),
+            (0.035, (0.140, 0.095, 0.075), 0.042),
+            (0.102, (0.110, 0.072, 0.064), 0.037),
+        ]
+        index_tip: Optional[NodePath] = None
+        for f_i, (fx, lengths, rad) in enumerate(finger_specs):
+            base_x = fx * sx
+            knuckle = skin_part(make_sphere_node("knuckle", rad * 1.12, 10, 12, color=knuckle_col))
+            knuckle.setPos(base_x, -0.006, 0.205)
+            knuckle.reparentTo(palm_root)
+
+            joints: List[NodePath] = []
+            parent = palm_root
+            z_off = 0.205
+            r0 = rad
+            for seg_i, seg_len in enumerate(lengths):
+                joint = parent.attachNewNode(f"finger{f_i}_j{seg_i}")
+                joint.setPos(base_x if seg_i == 0 else 0.0, 0.0, z_off)
+                r1 = r0 * 0.86
+                seg = skin_part(make_cylinder_node("phalanx", r0, r1, seg_len, slices=12, color=skin_col))
+                seg.reparentTo(joint)
+                if seg_i > 0:
+                    skin_part(make_sphere_node("joint_cap", r0 * 1.02, 10, 12, color=knuckle_col)).reparentTo(joint)
+                joints.append(joint)
+                parent = joint
+                z_off = seg_len
+                r0 = r1
+            tip = parent.attachNewNode("fingertip")
+            tip.setPos(0.0, 0.0, z_off)
+            skin_part(make_sphere_node("tip_cap", r0, 10, 12, color=skin_col)).reparentTo(tip)
+            f_nail = make_box_node("nail", r0 * 1.55, 0.010, 0.045, color=nail_col)
+            f_nail.setMaterial(skin_mat)
+            f_nail.setPos(0.0, -r0 * 0.92, -0.045)
+            f_nail.reparentTo(tip)
+            if f_i == 0:
+                index_tip = tip
+            chains.append(joints)
+
+        assert index_tip is not None
+        return chains, index_tip
+
+    def _pose_chain(self, chains: List[List[NodePath]], curls: List[float], is_right: bool, cross: float = 0.0) -> None:
+        """Distribute each finger's curl across its joints so fists and pinches look natural."""
+        sx = 1.0 if is_right else -1.0
+        thumb = chains[0]
+        tc = curls[0]
+        thumb[0].setHpr(0.0, -tc * 28.0, (self.THUMB_BASE_ROLL - tc * 62.0) * sx)
+        thumb[1].setP(-tc * 58.0)
+        mcp_d, pip_d, dip_d = self.FINGER_CURL_DEG
+        for f in range(1, 5):
+            c = curls[f]
+            j0, j1, j2 = chains[f]
+            spread = (-6.0, -2.0, 2.0, 7.0)[f - 1] * sx * (1.0 - c)
+            roll = spread
+            if cross > 0.0 and f in (1, 2):
+                # Gojo's Unlimited Void sign: middle finger crosses over the index finger
+                roll += (14.0 if f == 1 else -16.0) * sx * cross
+            j0.setHpr(0.0, -c * mcp_d, roll)
+            j1.setP(-c * pip_d)
+            j2.setP(-c * dip_d)
+            if f == 2:
+                j0.setY(-0.035 * cross)
+
     def __init__(self, camera_np: NodePath, render_root: NodePath) -> None:
         self.rig = camera_np.attachNewNode("fp_gojo_rig")
         assets = HDAssetLibrary.get()
@@ -560,35 +688,17 @@ class FirstPersonMageRig3D:
         r_btn.setPos(-0.15, -0.05, -0.06)
         r_btn.reparentTo(self.staff_pivot)
 
-        r_palm = make_box_node("r_palm", 0.33, 0.11, 0.31, color=skin_col)
-        r_palm.setMaterial(assets.materials["skin"])
-        r_palm.setPos(0.0, 0.0, 0.08)
-        r_palm.reparentTo(self.staff_pivot)
+        r_palm_root = self.staff_pivot.attachNewNode("r_palm_root")
+        r_chains, r_index_tip = self._build_anatomical_hand(r_palm_root, is_right=True, assets=assets, skin_col=skin_col)
 
-        # 5 Hinged 3D Right-Hand Finger Joints: [thumb, index, middle, ring, pinky]
-        self.right_finger_joints: List[NodePath] = []
+        # 5 articulated Right-Hand fingers: chains of [MCP, PIP, DIP] joints ([CMC, IP] for thumb)
+        self._r_chains: List[List[NodePath]] = r_chains
+        self.right_finger_joints: List[NodePath] = [ch[0] for ch in r_chains]
         self._right_finger_curls: List[float] = [0.0] * 5
 
-        r_th = self.staff_pivot.attachNewNode("r_finger_thumb")
-        r_th.setPos(-0.18, 0.0, 0.17)
-        r_th.setR(42.0)
-        r_th_seg = make_cylinder_node("r_th_seg", 0.044, 0.035, 0.24, slices=10, color=skin_col)
-        r_th_seg.setMaterial(assets.materials["skin"])
-        r_th_seg.reparentTo(r_th)
-        self.right_finger_joints.append(r_th)
-
-        rf_specs = [(-0.12, 0.30), (-0.04, 0.33), (0.04, 0.30), (0.12, 0.24)]
-        for idx, (fx, flen) in enumerate(rf_specs):
-            rfj = self.staff_pivot.attachNewNode(f"r_finger_{idx + 1}")
-            rfj.setPos(fx, 0.0, 0.37)
-            rf_seg = make_cylinder_node("rf_seg", 0.041, 0.031, flen, slices=10, color=skin_col)
-            rf_seg.setMaterial(assets.materials["skin"])
-            rf_seg.reparentTo(rfj)
-            self.right_finger_joints.append(rfj)
-
         # Index-Fingertip Cursed Focal Anchor (glows crimson right on fingertip during Reversal: Red!)
-        self.crystal_np = self.right_finger_joints[1].attachNewNode("cursed_focus_tip")
-        self.crystal_np.setPos(0.0, 0.0, 0.34)
+        self.crystal_np = r_index_tip.attachNewNode("cursed_focus_tip")
+        self.crystal_np.setPos(0.0, 0.0, 0.03)
         self.fingertip_spark = make_sphere_node("fingertip_cursed_orb", 0.095, 14, 16, color=(0.45, 0.85, 1.0, 0.95))
         apply_plasma_orb_shader(
             self.fingertip_spark,
@@ -637,37 +747,19 @@ class FirstPersonMageRig3D:
         l_btn.setPos(0.15, -0.05, -0.06)
         l_btn.reparentTo(self.hand_pivot)
 
-        palm = make_box_node("l_palm", 0.33, 0.11, 0.31, color=skin_col)
-        palm.setMaterial(assets.materials["skin"])
-        palm.setPos(0.0, 0.0, 0.08)
-        palm.reparentTo(self.hand_pivot)
+        l_palm_root = self.hand_pivot.attachNewNode("l_palm_root")
+        l_chains, _l_index_tip = self._build_anatomical_hand(l_palm_root, is_right=False, assets=assets, skin_col=skin_col)
 
         self.palm_sigil = make_ring_disc_node("palm_sigil", 0.07, 0.12, slices=22, color=(0.35, 0.82, 1.0, 0.85))
         self.palm_sigil.setLightOff(1)
-        self.palm_sigil.setPos(0.0, -0.08, 0.22)
+        self.palm_sigil.setPos(0.0, -0.08, 0.20)
         self.palm_sigil.setP(90.0)
         self.palm_sigil.reparentTo(self.hand_pivot)
 
-        # 5 Hinged 3D Left-Hand Finger Joints: [thumb, index, middle, ring, pinky]
-        self.finger_joints: List[NodePath] = []
+        # 5 articulated Left-Hand fingers
+        self._l_chains: List[List[NodePath]] = l_chains
+        self.finger_joints: List[NodePath] = [ch[0] for ch in l_chains]
         self._finger_curls: List[float] = [0.0] * 5
-
-        th_j = self.hand_pivot.attachNewNode("finger_thumb")
-        th_j.setPos(0.18, 0.0, 0.17)
-        th_j.setR(-42.0)
-        l_th_seg = make_cylinder_node("th_seg", 0.044, 0.035, 0.24, slices=10, color=skin_col)
-        l_th_seg.setMaterial(assets.materials["skin"])
-        l_th_seg.reparentTo(th_j)
-        self.finger_joints.append(th_j)
-
-        f_specs = [(0.12, 0.30), (0.04, 0.33), (-0.04, 0.30), (-0.12, 0.24)]
-        for idx, (fx, flen) in enumerate(f_specs):
-            fj = self.hand_pivot.attachNewNode(f"finger_{idx + 1}")
-            fj.setPos(fx, 0.0, 0.37)
-            lf_seg = make_cylinder_node("f_seg", 0.041, 0.031, flen, slices=10, color=skin_col)
-            lf_seg.setMaterial(assets.materials["skin"])
-            lf_seg.reparentTo(fj)
-            self.finger_joints.append(fj)
 
         # 3. LIVE GROWING CURSED CORE + GOJO RED & BLUE CONVERGENCE ORBS (for Hollow Purple!)
         self.charge_star_pivot = self.rig.attachNewNode("live_charge_star_pivot")
@@ -760,8 +852,26 @@ class FirstPersonMageRig3D:
 
         is_two_h = bool(active_spell is not None and active_spell.is_two_handed)
         inward_x = 0.24 if is_two_h else 0.0
-        self.staff_pivot.setPos(0.76 - inward_x + sway_x * 0.7, 2.22 + thrust_y, -0.78 + sway_z * 0.6 + bob)
-        self.hand_pivot.setPos(-0.76 + inward_x + sway_x * 0.8, 2.18 + thrust_y * 0.9, -0.78 + sway_z * 0.7 + bob)
+        tech = active_spell.gesture if active_spell is not None else GestureType.NONE
+        lerp_pose = min(1.0, dt * 9.0)
+        # Joined-hand mudras: Enmaten (Malevolent Shrine), Divine Dogs & Nue shadow puppets
+        goal_join = 1.0 if tech in (GestureType.DUAL_PALM, GestureType.DUAL_HORNS, GestureType.SHAKA) else 0.0
+        # Mahoraga summoning: both fists thrust forward
+        goal_thrust = 1.0 if tech == GestureType.DUAL_FIST else 0.0
+        self._join_amt = getattr(self, "_join_amt", 0.0)
+        self._thrust_amt = getattr(self, "_thrust_amt", 0.0)
+        self._join_amt += (goal_join - self._join_amt) * lerp_pose
+        self._thrust_amt += (goal_thrust - self._thrust_amt) * lerp_pose
+        j, t = self._join_amt, self._thrust_amt
+        inward_x = inward_x * (1.0 - j) + 0.60 * j
+        lift_z = 0.26 * j + 0.20 * t
+        push_y = 0.10 * j + 0.48 * t
+        cross_wrist = 0.10 * j if tech == GestureType.SHAKA else 0.0
+        self.staff_pivot.setPos(0.76 - inward_x - cross_wrist + sway_x * 0.7, 2.22 + thrust_y + push_y, -0.78 + lift_z + sway_z * 0.6 + bob)
+        self.hand_pivot.setPos(-0.76 + inward_x + cross_wrist + sway_x * 0.8, 2.18 + thrust_y * 0.9 + push_y, -0.78 + lift_z + sway_z * 0.7 + bob)
+        # Rotate palms to face each other when joined; pitch fists forward for Mahoraga
+        self.staff_pivot.setHpr(10.0 + 74.0 * j, 18.0 - 6.0 * j - 62.0 * t, -8.0 + 8.0 * j)
+        self.hand_pivot.setHpr(-10.0 - 74.0 * j, 18.0 - 6.0 * j - 62.0 * t, 8.0 - 8.0 * j)
 
         col = bgr_to_rgba(active_spell.color_bgr) if active_spell else (0.35, 0.82, 1.0, 1.0)
         self.fingertip_spark.setShaderInput("u_time", float(time_sec * 2.0))
@@ -798,29 +908,16 @@ class FirstPersonMageRig3D:
         for i, is_open in enumerate(right_states):
             goal_curl = 0.0 if is_open else 1.0
             self._right_finger_curls[i] += (goal_curl - self._right_finger_curls[i]) * lerp_f
-            c_val = self._right_finger_curls[i]
-            if i == 0:
-                self.right_finger_joints[0].setR(42.0 - c_val * 58.0)
-                self.right_finger_joints[0].setP(c_val * -35.0)
-            else:
-                self.right_finger_joints[i].setP(c_val * -82.0)
-        # Subtle Taishakuten Mudra finger-cross when performing Gojo's Unlimited Void sign!
-        if active_gesture in (GestureType.PEACE, GestureType.DUAL_PEACE):
-            self.right_finger_joints[1].setR(9.0)
-            self.right_finger_joints[2].setR(-9.0)
-        else:
-            self.right_finger_joints[1].setR(0.0)
-            self.right_finger_joints[2].setR(0.0)
-
         for i, is_open in enumerate(left_states):
             goal_curl = 0.0 if is_open else 1.0
             self._finger_curls[i] += (goal_curl - self._finger_curls[i]) * lerp_f
-            c_val = self._finger_curls[i]
-            if i == 0:
-                self.finger_joints[0].setR(-42.0 + c_val * 58.0)
-                self.finger_joints[0].setP(c_val * -35.0)
-            else:
-                self.finger_joints[i].setP(c_val * -82.0)
+
+        # Gojo's Domain sign (Unlimited Void): middle finger crossed over index on both hands
+        goal_cross = 1.0 if (active_spell is not None and active_spell.gesture == GestureType.DUAL_PEACE) else 0.0
+        self._cross_amt = getattr(self, "_cross_amt", 0.0)
+        self._cross_amt += (goal_cross - self._cross_amt) * lerp_f
+        self._pose_chain(self._r_chains, self._right_finger_curls, is_right=True, cross=self._cross_amt)
+        self._pose_chain(self._l_chains, self._finger_curls, is_right=False, cross=self._cross_amt)
 
         # Live Growing Cursed Technique Core + RED & BLUE CONVERGENCE into HOLLOW PURPLE!
         is_purple_fusion = active_gesture in (

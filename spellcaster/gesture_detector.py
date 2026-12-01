@@ -14,7 +14,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 import numpy as np
 
-from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellCategory, SpellSpec
+from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellCategory, SpellSpec, technique_for_pose
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
@@ -126,6 +126,19 @@ def extract_finger_states(points: Sequence[Tuple[float, float]]) -> Dict[str, bo
     }
 
 
+def _middle_crosses_index(points: Sequence[Tuple[float, float]], palm_size: float) -> bool:
+    """True when the middle fingertip has swung over to (or past) the index fingertip's side of the hand."""
+    ax, ay = points[9][0] - points[5][0], points[9][1] - points[5][1]
+    alen = math.hypot(ax, ay)
+    if alen < 1e-4:
+        return False
+    ax, ay = ax / alen, ay / alen
+    mx, my = (points[5][0] + points[9][0]) * 0.5, (points[5][1] + points[9][1]) * 0.5
+    idx_proj = (points[8][0] - mx) * ax + (points[8][1] - my) * ay
+    mid_proj = (points[12][0] - mx) * ax + (points[12][1] - my) * ay
+    return (mid_proj - idx_proj) / palm_size < 0.06
+
+
 def classify_hand_landmarks(
     points: Sequence[Tuple[float, float]],
 ) -> Tuple[GestureType, float, Dict[str, bool]]:
@@ -184,6 +197,12 @@ def classify_hand_landmarks(
     # 5. Trident Three Fingers (Index + Middle + Ring up, Pinky curled)
     if index and middle and ring and not pinky:
         return GestureType.THREE_FINGERS, 0.94, states
+
+    # 6a. Crossed fingers: Gojo's Unlimited Void sign (middle finger crossed over the index finger)
+    if index and not ring and not pinky and _middle_crosses_index(points, palm_size):
+        middle_reach = _dist(points[12], points[0]) / max(_dist(points[8], points[0]), 1e-4)
+        if middle or middle_reach > 0.82:
+            return GestureType.CROSSED_FINGERS, 0.92, states
 
     # 6. Peace / Victory (Index + Middle up, Ring + Pinky curled)
     if index and middle and not ring and not pinky:
@@ -331,7 +350,7 @@ class HandGestureDetector:
 
             slot_key = f"slot_{slot_idx}"
             gesture, stability, smooth_aim = self._smoothers[slot_key].update(raw_gesture, raw_aim)
-            spell = SPELLS_BY_GESTURE.get(gesture)
+            spell = SPELLS_BY_GESTURE.get(technique_for_pose(gesture))
             confidence = round(raw_conf * stability, 2)
 
             detections.append(

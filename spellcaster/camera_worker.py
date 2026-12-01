@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from spellcaster.gesture_detector import HandDetection, HandGestureDetector
-from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, resolve_dual_hand_gesture
+from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, resolve_dual_hand_gesture, technique_for_pose
 
 
 @dataclass
@@ -147,7 +147,12 @@ class CameraGestureWorker:
                         )
 
                     if len(hands) >= 2:
-                        fusion = resolve_dual_hand_gesture(hands[0].gesture, hands[1].gesture)
+                        fusion = resolve_dual_hand_gesture(
+                            hands[0].gesture,
+                            hands[1].gesture,
+                            hands[0].landmarks_px,
+                            hands[1].landmarks_px,
+                        )
                         if fusion is not None:
                             resolved_gesture = fusion
                             primary = hands[0]
@@ -166,13 +171,13 @@ class CameraGestureWorker:
                             # Dual-hand independent control: pick active spell hand, steer smoothly with right/aim hand
                             spell_hands = [h for h in hands if h.spell is not None]
                             primary = spell_hands[-1] if spell_hands else hands[-1]
-                            resolved_gesture = primary.gesture
+                            resolved_gesture = technique_for_pose(primary.gesture)
                             steer_hand = hands[-1]  # rightmost hand (user's right hand in mirror) steers pointer
                             aim_px = steer_hand.aim_point
                             palm_px = steer_hand.palm_center
                     else:
                         primary = hands[0]
-                        resolved_gesture = primary.gesture
+                        resolved_gesture = technique_for_pose(primary.gesture)
                         aim_px = primary.aim_point
                         palm_px = primary.palm_center
 

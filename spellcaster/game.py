@@ -156,7 +156,7 @@ class SpellCasterGame:
     def get_charge_ratio(self, detection: Optional[HandDetection]) -> float:
         if detection is None or detection.spell is None:
             return 0.0
-        if detection.gesture != self.charging_gesture:
+        if detection.spell.gesture != self.charging_gesture:
             return 0.0
         return min(1.0, self.charge_elapsed / max(0.05, detection.spell.charge_time))
 
@@ -202,7 +202,7 @@ class SpellCasterGame:
             self.charge_elapsed = 0.0
             return None
 
-        gesture = detection.gesture
+        gesture = detection.spell.gesture
         spell = detection.spell
 
         if gesture != self.charging_gesture:
@@ -821,7 +821,7 @@ class SpellCasterGame:
             sy += 16
             for idx, (gesture, sp) in enumerate(SPELLS_BY_GESTURE.items(), start=1):
                 sy += 48
-                active = detection is not None and detection.gesture == gesture
+                active = detection is not None and detection.spell is not None and detection.spell.gesture == gesture
                 cd = self.cooldowns[gesture]
                 box_col = sp.color_bgr if active else (55, 55, 68)
                 thickness = 2 if active else 1

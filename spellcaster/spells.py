@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, Optional, Tuple
+import math
+from typing import Dict, List, Optional, Tuple
 
 
 class GestureType(str, Enum):
@@ -23,6 +24,7 @@ class GestureType(str, Enum):
     PINKY_SPARK = "PINKY_SPARK"     # [K] Kashimo - Mythical Beast Amber Lightning
     VULCAN_BLADE = "VULCAN_BLADE"   # [T] Sukuna - Dismantle (Kai)
     CLAW_THORN = "CLAW_THORN"       # [Y] Choso - Piercing Blood & Crimson Bind
+    CROSSED_FINGERS = "CROSSED_FINGERS"  # Pose only: middle crossed over index (Gojo's Unlimited Void sign)
     # 8 Two-Handed Domain Expansions & Convergence Fusions
     FIRESTORM_FUSION = "FIRESTORM_FUSION"  # [B] Gojo 2-Hand Red + Blue -> 200% Hollow Purple!
     DUAL_PEACE = "DUAL_PEACE"              # [V] Domain Expansion: Unlimited Void
@@ -70,6 +72,7 @@ class SpellSpec:
     is_chargeable: bool = False
     max_charge_time: float = 1.65
     tier_names: Tuple[str, str, str] = ("", "", "")
+    lore: str = ""
 
 
 SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
@@ -118,8 +121,8 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.STAR_PINCH: SpellSpec(
         gesture=GestureType.STAR_PINCH,
-        gesture_label="Gojo Pinch-Flick (OK)",
-        finger_hint="Pinch Thumb+Index; 3 Fingers Up (Hold!)",
+        gesture_label="Hollow Purple Seal",
+        finger_hint="Index + Pinky out, others folded (Hold!)",
         spell_name="Hollow Purple",
         category=SpellCategory.CHARGEABLE,
         element="Imaginary Mass",
@@ -131,11 +134,12 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         charge_time=0.26,
         description="Kyoshiki: Murasaki! Collides spinning Blue & Red spheres in front of your hand into Imaginary Mass Purple, erasing everything down the avenue!",
         is_two_handed=False,
-        hand_diagrams=((False, False, True, True, True),),
+        hand_diagrams=((False, True, False, False, True),),
         key_hint="E",
         is_chargeable=True,
         max_charge_time=1.80,
         tier_names=("Hollow Purple", "Imaginary Mass: Purple", "200% HOLLOW PURPLE"),
+        lore="CANON SIGN: index + pinky extended, rest folded (JJK wiki: Hollow Technique: Purple).",
     ),
     GestureType.OPEN_PALM: SpellSpec(
         gesture=GestureType.OPEN_PALM,
@@ -178,9 +182,9 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.PEACE: SpellSpec(
         gesture=GestureType.PEACE,
-        gesture_label="Taishakuten Mudra",
-        finger_hint="Index + Middle Raised (Hold to Charge!)",
-        spell_name="Unlimited Void Sign",
+        gesture_label="Six Eyes Focus (Peace)",
+        finger_hint="Index + Middle Raised, apart (Hold to Charge!)",
+        spell_name="Six Eyes: Overload",
         category=SpellCategory.CROWD_CONTROL,
         element="Six Eyes Void",
         color_bgr=(255, 235, 185),
@@ -189,13 +193,14 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         damage=54.0,
         radius=280.0,
         charge_time=0.24,
-        description="Gojo's 1-Hand Domain Sign (Muryokusho)! Floods Cursed Spirits with infinite information, paralyzing & shocking up to 7 targets!",
+        description="A flash of infinite information from the Six Eyes paralyzes & shocks up to 7 Cursed Spirits. (Cross the fingers instead for the full Domain!)",
         is_two_handed=False,
         hand_diagrams=((False, True, True, False, False),),
         key_hint="5",
         is_chargeable=True,
         max_charge_time=1.55,
         tier_names=("0.2s Void Flash", "Sensory Overload", "UNLIMITED VOID RIFT"),
+        lore="Game-original pose. Canon Unlimited Void uses CROSSED fingers (see Domain: Unlimited Void).",
     ),
     GestureType.THUMBS_UP: SpellSpec(
         gesture=GestureType.THUMBS_UP,
@@ -238,8 +243,8 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.HORNS: SpellSpec(
         gesture=GestureType.HORNS,
-        gesture_label="Ice Seal (Horns)",
-        finger_hint="Index + Pinky up",
+        gesture_label="Frost Pinch (OK)",
+        finger_hint="Pinch Thumb+Index; 3 Fingers Up",
         spell_name="Frost Calm",
         category=SpellCategory.CROWD_CONTROL,
         element="Ice Formation",
@@ -251,8 +256,9 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         charge_time=0.25,
         description="Uraume's supercooled Cursed Energy cloud that flash-freezes Cursed Spirits inside jagged glacier spires!",
         is_two_handed=False,
-        hand_diagrams=((False, True, False, False, True),),
+        hand_diagrams=((False, False, True, True, True),),
         key_hint="8",
+        lore="Game-original pose (Uraume has no known hand sign).",
     ),
     GestureType.THREE_FINGERS: SpellSpec(
         gesture=GestureType.THREE_FINGERS,
@@ -274,8 +280,8 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.SHAKA: SpellSpec(
         gesture=GestureType.SHAKA,
-        gesture_label="Wing Shadow (Shaka)",
-        finger_hint="Thumb + Pinky out",
+        gesture_label="Nue Wings (2 Hands)",
+        finger_hint="Both Hands open, thumbs hooked together, fingers spread like wings",
         spell_name="Ten Shadows: Nue",
         category=SpellCategory.OFFENSE,
         element="Ten Shadows",
@@ -286,9 +292,10 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         radius=265.0,
         charge_time=0.24,
         description="Megumi Fushiguro's winged shikigami swoops in with 5 homing purple cursed-lightning strikes!",
-        is_two_handed=False,
-        hand_diagrams=((True, False, False, False, True),),
+        is_two_handed=True,
+        hand_diagrams=((True, True, True, True, True), (True, True, True, True, True)),
         key_hint="0",
+        lore="CANON SIGN: hands clapped together imitating wings (JJK wiki: Nue).",
     ),
     GestureType.PINKY_SPARK: SpellSpec(
         gesture=GestureType.PINKY_SPARK,
@@ -371,8 +378,8 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.DUAL_PEACE: SpellSpec(
         gesture=GestureType.DUAL_PEACE,
-        gesture_label="Dual Void Mudra",
-        finger_hint="Both Hands: Index + Middle Up",
+        gesture_label="Crossed Fingers (Void Sign)",
+        finger_hint="One hand: Index + Middle up and CROSSED, others folded",
         spell_name="Domain: Unlimited Void",
         category=SpellCategory.FUSION,
         element="Gojo Domain Expansion",
@@ -383,14 +390,15 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         radius=360.0,
         charge_time=0.30,
         description="Ryoiki Tenkai: Muryokusho! Unveils Gojo's cosmic event horizon across Shibuya, stunning ALL curses in infinite void!",
-        is_two_handed=True,
-        hand_diagrams=((False, True, True, False, False), (False, True, True, False, False)),
+        is_two_handed=False,
+        hand_diagrams=((False, True, True, False, False),),
         key_hint="V",
+        lore="CANON SIGN: Gojo crosses his middle finger over his index finger to expand Unlimited Void.",
     ),
     GestureType.DUAL_PALM: SpellSpec(
         gesture=GestureType.DUAL_PALM,
-        gesture_label="Shrine Dual Palms",
-        finger_hint="Both Hands: Open Palm",
+        gesture_label="Enmaten Seal (2 Hands)",
+        finger_hint="Both Hands: Index + Pinky up, middle/ring folded, hands joined",
         spell_name="Malevolent Shrine",
         category=SpellCategory.FUSION,
         element="Sukuna Domain Expansion",
@@ -402,26 +410,28 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         charge_time=0.30,
         description="Ryoiki Tenkai: Fukuma Mizushi! Sweeps a relentless tempest of Cleave & Dismantle slashes across the entire ward!",
         is_two_handed=True,
-        hand_diagrams=((True, True, True, True, True), (True, True, True, True, True)),
+        hand_diagrams=((False, True, False, False, True), (False, True, False, False, True)),
         key_hint="Z",
+        lore="CANON SIGN: two-handed Enma Palm Sign (Enmaten no Shoin), mudra of the Buddhist god of death.",
     ),
     GestureType.DUAL_FIST: SpellSpec(
         gesture=GestureType.DUAL_FIST,
-        gesture_label="Dual Volcanic Fists",
-        finger_hint="Both Hands: Closed Fist",
-        spell_name="Maximum: Meteor",
+        gesture_label="Mahoraga Summon (2 Fists)",
+        finger_hint="Both Hands: Closed fists, arms thrust forward",
+        spell_name="Ten Shadows: Mahoraga",
         category=SpellCategory.FUSION,
-        element="Disaster Flames",
-        color_bgr=(35, 115, 255),
+        element="Eight-Handled Sword Divine General",
+        color_bgr=(80, 215, 255),
         mana_cost=0.0,
         cooldown=1.50,
-        damage=108.0,
+        damage=118.0,
         radius=350.0,
         charge_time=0.34,
-        description="Jogo's Extreme Technique! Pulls down blazing molten Shibuya meteorites that crater the entire avenue!",
+        description="\"With this treasure I summon...\" The Divine General Mahoraga rises behind the curses and brings the Sword of Extermination down three times!",
         is_two_handed=True,
         hand_diagrams=((False, False, False, False, False), (False, False, False, False, False)),
         key_hint="X",
+        lore="CANON SIGN: both arms extended forward with fists closed (JJK wiki: Mahoraga).",
     ),
     GestureType.SOLAR_SPIRIT: SpellSpec(
         gesture=GestureType.SOLAR_SPIRIT,
@@ -467,21 +477,22 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.DUAL_HORNS: SpellSpec(
         gesture=GestureType.DUAL_HORNS,
-        gesture_label="Dual Frost Seals",
-        finger_hint="Both Hands: Horns",
-        spell_name="Maximum: Dead Calm",
+        gesture_label="Divine Dogs (2 Hands)",
+        finger_hint="Both Hands open & clasped together, thumbs up as ears",
+        spell_name="Ten Shadows: Divine Dogs",
         category=SpellCategory.FUSION,
-        element="Glacier Domain",
-        color_bgr=(255, 250, 190),
+        element="Ten Shadows",
+        color_bgr=(230, 200, 175),
         mana_cost=0.0,
-        cooldown=1.45,
+        cooldown=1.25,
         damage=84.0,
         radius=345.0,
-        charge_time=0.32,
-        description="2-Hand Ice Formation: Flash-freezes every Cursed Spirit along Shibuya Avenue inside towering cursed glaciers!",
+        charge_time=0.30,
+        description="Megumi's twin shadow wolves burst from the ground and tear down the avenue, mauling curses and smashing everything in their path!",
         is_two_handed=True,
-        hand_diagrams=((False, True, False, False, True), (False, True, False, False, True)),
+        hand_diagrams=((True, True, True, True, True), (True, True, True, True, True)),
         key_hint="N",
+        lore="CANON SIGN: hands clasped into a dog-head shadow puppet (JJK wiki: Divine Dogs).",
     ),
     GestureType.VENOM_MIASMA: SpellSpec(
         gesture=GestureType.VENOM_MIASMA,
@@ -512,8 +523,43 @@ TWO_HAND_SPELLS: Dict[GestureType, SpellSpec] = {
 }
 
 
-def resolve_dual_hand_gesture(g1: GestureType, g2: GestureType) -> Optional[GestureType]:
-    """Map a pair of simultaneous single-hand gestures into a Two-Handed JJK Domain / Hollow Purple Convergence."""
+# Physical single-hand pose -> technique slot. Poses not listed map to the slot of the same name.
+POSE_TO_TECHNIQUE: Dict[GestureType, GestureType] = {
+    GestureType.HORNS: GestureType.STAR_PINCH,          # Index + pinky = Hollow Purple (canon)
+    GestureType.STAR_PINCH: GestureType.HORNS,          # OK-pinch = Frost Calm
+    GestureType.CROSSED_FINGERS: GestureType.DUAL_PEACE,  # Crossed fingers = Unlimited Void (canon)
+    GestureType.SHAKA: GestureType.HORNS,               # Shaka also triggers Frost Calm (Nue is now 2-handed)
+}
+
+
+def technique_for_pose(pose: GestureType) -> GestureType:
+    """Translate a detected single-hand pose into the technique it casts."""
+    if pose in (GestureType.NONE, GestureType.UNKNOWN):
+        return pose
+    tech = POSE_TO_TECHNIQUE.get(pose, pose)
+    return tech if tech in SPELLS_BY_GESTURE else GestureType.UNKNOWN
+
+
+def _hooked_thumb_wings(
+    pts_a: Optional[List[Tuple[float, float]]],
+    pts_b: Optional[List[Tuple[float, float]]],
+) -> bool:
+    """Nue: thumbs hooked together near the centre while the fingertips spread far apart like wings."""
+    if not pts_a or not pts_b or len(pts_a) < 21 or len(pts_b) < 21:
+        return False
+    palm = max(math.hypot(pts_a[0][0] - pts_a[9][0], pts_a[0][1] - pts_a[9][1]), 1.0)
+    thumb_gap = math.hypot(pts_a[4][0] - pts_b[4][0], pts_a[4][1] - pts_b[4][1]) / palm
+    wing_gap = math.hypot(pts_a[12][0] - pts_b[12][0], pts_a[12][1] - pts_b[12][1]) / palm
+    return thumb_gap < 0.55 and wing_gap > 1.6
+
+
+def resolve_dual_hand_gesture(
+    g1: GestureType,
+    g2: GestureType,
+    pts1: Optional[List[Tuple[float, float]]] = None,
+    pts2: Optional[List[Tuple[float, float]]] = None,
+) -> Optional[GestureType]:
+    """Map a pair of simultaneous single-hand POSES into a two-handed technique."""
     pair = {g1, g2}
     # Gojo Red (Point) + Blue (L-Sign / Open Palm / Three Fingers) -> 200% Hollow Purple Convergence!
     if pair in (
@@ -523,21 +569,25 @@ def resolve_dual_hand_gesture(g1: GestureType, g2: GestureType) -> Optional[Gest
         {GestureType.L_SIGN, GestureType.OPEN_PALM},
     ):
         return GestureType.FIRESTORM_FUSION
-    if g1 == GestureType.OPEN_PALM and g2 == GestureType.OPEN_PALM:
+    # Sukuna's Enmaten seal: both hands index + pinky up (thumbs tucked or touching) -> Malevolent Shrine
+    if pair <= {GestureType.HORNS, GestureType.SPIDER} and GestureType.HORNS in pair:
         return GestureType.DUAL_PALM
+    # Megumi's shadow puppets: open hands -> Nue (hooked thumbs, spread wings) or Divine Dogs (clasped)
+    if g1 == GestureType.OPEN_PALM and g2 == GestureType.OPEN_PALM:
+        if _hooked_thumb_wings(pts1, pts2):
+            return GestureType.SHAKA
+        return GestureType.DUAL_HORNS
+    # Mahoraga: both fists thrust forward
     if g1 == GestureType.FIST and g2 == GestureType.FIST:
         return GestureType.DUAL_FIST
-    if g1 == GestureType.PEACE and g2 == GestureType.PEACE:
+    # Unlimited Void sign held with one or both hands
+    if GestureType.CROSSED_FINGERS in pair or (g1 == GestureType.PEACE and g2 == GestureType.PEACE):
         return GestureType.DUAL_PEACE
-    if g1 == GestureType.HORNS and g2 == GestureType.HORNS:
-        return GestureType.DUAL_HORNS
     if (g1 == GestureType.THUMBS_UP and g2 == GestureType.THUMBS_UP) or (
         g1 == GestureType.L_SIGN and g2 == GestureType.L_SIGN
     ):
         return GestureType.SOLAR_SPIRIT
-    if (g1 == GestureType.SPIDER and g2 == GestureType.SPIDER) or (
-        g1 == GestureType.STAR_PINCH and g2 == GestureType.STAR_PINCH
-    ):
+    if g1 == GestureType.SPIDER and g2 == GestureType.SPIDER:
         return GestureType.DUAL_SPIDER
     if pair <= {GestureType.SHAKA, GestureType.PINKY_SPARK, GestureType.CLAW_THORN}:
         return GestureType.VENOM_MIASMA

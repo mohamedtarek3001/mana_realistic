@@ -25,7 +25,6 @@ import pygame
 
 from spellcaster.camera_worker import CameraGestureWorker
 from spellcaster.destruction import CityDestruction3D
-from spellcaster.shikigami import ShikigamiSummons3D
 from spellcaster.electricity_vfx import BoltPath3D
 from spellcaster.fp_renderer import RGB, bgr_to_rgb, clamp_rgb
 from spellcaster.gesture_detector import HandDetection
@@ -49,12 +48,7 @@ PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
     "4": GestureType.FIST,
     "5": GestureType.PEACE,
     "6": GestureType.THUMBS_UP,
-    "7": GestureType.SPIDER,
-    "8": GestureType.HORNS,
-    "9": GestureType.THREE_FINGERS,
-    "0": GestureType.SHAKA,
     "e": GestureType.STAR_PINCH,
-    "k": GestureType.PINKY_SPARK,
     "t": GestureType.VULCAN_BLADE,
     "y": GestureType.CLAW_THORN,
     "b": GestureType.FIRESTORM_FUSION,
@@ -64,7 +58,6 @@ PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
     "n": GestureType.DUAL_HORNS,
     "g": GestureType.DUAL_SPIDER,
     "f": GestureType.SOLAR_SPIRIT,
-    "u": GestureType.VENOM_MIASMA,
 }
 
 
@@ -159,7 +152,6 @@ class Panda3DMageDuelApp:
         self.mage_rig = FirstPersonMageRig3D(self.base.camera, self.base.render)
         self.vfx = SpellVFXManager3D(self.base.render)
         self.city = CityDestruction3D(self.base.render, self.world.terrain, self.vfx.particles)
-        self.shiki = ShikigamiSummons3D(self.base.render, self.world.terrain, self.vfx.particles)
         self.monsters_root = self.base.render.attachNewNode("monsters_3d_root")
 
         self.aim_ring_3d = make_ring_disc_node("aim_ring_3d", 1.35, 1.85, slices=28, color=(1.0, 0.92, 0.45, 0.92))
@@ -314,7 +306,7 @@ class Panda3DMageDuelApp:
         self.world.terrain.reset_terrain()
         self.world.populate_props()
         self.city.build()
-        self.shiki.clear()
+        self._barrage_queue = []
 
         self.spawn_timer: float = 0.5
         self.barrel_respawn_timer: float = 11.0
@@ -422,6 +414,13 @@ class Panda3DMageDuelApp:
             pop.ny -= 0.06 * dt
             if pop.life <= 0.0:
                 self.popups.remove(pop)
+        # Keep only the newest copy of each popup text so chain reactions stay readable
+        seen = set()
+        for pop in reversed(list(self.popups)):
+            if pop.text in seen:
+                self.popups.remove(pop)
+            else:
+                seen.add(pop.text)
 
         active_spell = SPELLS_BY_GESTURE.get(active_gesture)
         charge_ratio = self.get_charge_ratio(active_gesture)
@@ -477,7 +476,7 @@ class Panda3DMageDuelApp:
             self._destroy_prop_3d(bp)
 
         self._handle_city_events(self.city.update(dt, self.time_sec))
-        self.shiki.update(dt, self.time_sec)
+        self._update_black_flash_barrage()
 
         self._update_monsters_3d(dt)
 
@@ -651,7 +650,7 @@ class Panda3DMageDuelApp:
         disp_name = (override_title or spell.spell_name).upper()
         tier_badge = f"  [TIER {tier} OVERCHARGE!]" if tier >= 3 else (f"  [TIER {tier} CHARGED]" if tier == 2 else "")
         k_tag = "  [KINETIC!]" if kinetic_mult >= 1.12 else ""
-        self.banner_text = f"{disp_name}  [{spell.category.value}]{tier_badge}{k_tag}"
+        self.banner_text = f"{disp_name}  [{spell.sorcerer}]{tier_badge}{k_tag}"
         self.banner_color = (255, 240, 140) if tier >= 3 else spell_rgb
         self.banner_timer = 1.45 if tier >= 2 else 1.2
 
@@ -762,18 +761,6 @@ class Panda3DMageDuelApp:
                 extra_targets=pts,
             )
 
-        elif g == GestureType.PINKY_SPARK:
-            # Chargeable Tesla Ball Lightning: slow-drifting high-voltage plasma globe zapping nearby foes & pylons!
-            self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, tgt.y, radius=6.5 * power_scale)
-            entry = self.vfx.spawn_spell_3d(
-                spell,
-                self.staff_crystal_world,
-                tgt,
-                duration=2.45 + 0.45 * (tier - 1),
-                power_scale=power_scale,
-            )
-            entry.current_pos = Vec3(self.staff_crystal_world)
-
         elif g == GestureType.VULCAN_BLADE:
             # Phantom Glaives: 3 boomerang spectral crescent blades cleaving a wide lane (bonus vs armored foes!)
             self.screen_shake = max(self.screen_shake, 6.0)
@@ -786,49 +773,6 @@ class Panda3DMageDuelApp:
                 self.city.slash(tgt.x - 24.0, y0, tgt.x + 24.0, y1, width=3.0)
                 self._city_slash_scars(tgt.x - 9.0, y0 + tilt * 0.6, tgt.x + 9.0, y1 - tilt * 0.6)
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.68)
-
-        elif g == GestureType.CLAW_THORN:
-            # Crimson Bramble: thorny blood-briar spikes root monsters & siphon vitality!
-            rooted_count = 0
-            for m in list(self.monsters):
-                if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 14.5:
-                    m.rooted_timer = max(m.rooted_timer, 4.2)
-                    rooted_count += 1
-                    self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="briar")
-            heal_amt = 12.0 + rooted_count * 4.0
-            self.hp = min(self.max_hp, self.hp + heal_amt)
-            self.popups.append(HudPopup(f"+{int(heal_amt)} HP SIPHONED & ROOTED!", 0.5, 0.52, (235, 75, 115), large=True))
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.92)
-
-        elif g == GestureType.THREE_FINGERS:
-            self.screen_shake = max(self.screen_shake, 7.0)
-            for p_obj in self.world.props:
-                if math.hypot(p_obj.x - tgt.x, p_obj.y - tgt.y) <= 16.0:
-                    p_obj.sway_kick = 1.0
-                    p_obj.burn_timer = 0.0
-            for m in list(self.monsters):
-                if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 15.0:
-                    m.y = min(114.0, m.y + 22.0)
-                    self._damage_monster_3d(m, eff_dmg, spell_rgb)
-            # "Blast away!" — a cursed-speech pressure wave flings cars, lamps and loose rubble
-            self.city.apply_blast(tgt.x, tgt.y, None, 17.0, power=0.85, mode="blast", color=(0.55, 1.0, 0.85, 1.0))
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.88)
-
-        elif g == GestureType.SHAKA:
-            pool = sorted(self.monsters, key=lambda m: m.y)[:5]
-            pts = [Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y)) for m in pool]
-
-            def impact_missiles(d: float = eff_dmg) -> None:
-                cur_pool = sorted(self.monsters, key=lambda m: m.y)
-                for i in range(5):
-                    if not cur_pool:
-                        break
-                    v = cur_pool[i % len(cur_pool)]
-                    if v in self.monsters:
-                        self._damage_monster_3d(v, d, spell_rgb)
-
-            self.shiki.summon_nue(tgt)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.62, on_impact=impact_missiles, extra_targets=pts)
 
         elif g == GestureType.OPEN_PALM:
             self.shield_timer = 4.0
@@ -849,27 +793,74 @@ class Panda3DMageDuelApp:
 
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.92, power_scale=power_scale, on_impact=impact_black_flash)
 
-        elif g == GestureType.HORNS:
-            self._apply_3d_environmental_effect(GestureType.HORNS, tgt.x, tgt.y, radius=12.5)
-            for m in list(self.monsters):
-                if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 13.5:
-                    m.frozen_timer = max(m.frozen_timer, 4.0)
-                    self._damage_monster_3d(m, eff_dmg, spell_rgb)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.85)
-
         elif g == GestureType.THUMBS_UP:
             self.hp = min(self.max_hp, self.hp + 32.0)
             self._apply_3d_environmental_effect(GestureType.THUMBS_UP, tgt.x, tgt.y, radius=24.0)
             self.popups.append(HudPopup("+32 HP — REVERSE CURSED TECHNIQUE!", 0.5, 0.54, (165, 255, 185), large=True))
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.90)
 
-        elif g == GestureType.SPIDER:
-            def impact_void(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
-                self.screen_shake = max(self.screen_shake, 16.0 * min(1.6, ps))
-                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=12.0 * min(1.5, ps), depth_mult=ps)
-                self._damage_monsters_in_radius(tp.x, tp.y, 15.0 * ps, d * 0.7, spell_rgb)
+        elif g == GestureType.CLAW_THORN:
+            # Sukuna CLEAVE: one stroke that scales to the target — tougher / higher-HP curses take more
+            victim = locked_m
+            if victim is None and self.monsters:
+                victim = min(self.monsters, key=lambda mm: math.hypot(mm.x - tgt.x, mm.y - tgt.y))
+                if math.hypot(victim.x - tgt.x, victim.y - tgt.y) > 12.0:
+                    victim = None
+            self.screen_shake = max(self.screen_shake, 9.0)
+            if victim is not None:
+                adapt = 1.0 + min(1.5, victim.hp / 120.0)
+                self._damage_monster_3d(victim, eff_dmg * adapt, (255, 40, 60), element_tag="glaive")
+                tgt = Vec3(victim.x, victim.y, self.world.terrain.get_height_at(victim.x, victim.y))
+            self.city.slash(tgt.x - 5.0, tgt.y - 2.0, tgt.x + 5.0, tgt.y + 2.0, width=2.2, cut_z=tgt.z + 3.0)
+            self.city.slash(tgt.x - 5.0, tgt.y + 2.0, tgt.x + 5.0, tgt.y - 2.0, width=2.2, cut_z=tgt.z + 5.0)
+            self._city_slash_scars(tgt.x - 3.5, tgt.y - 1.2, tgt.x + 3.5, tgt.y + 1.2)
+            self._city_slash_scars(tgt.x - 3.5, tgt.y + 1.2, tgt.x + 3.5, tgt.y - 1.2)
+            self.popups.append(HudPopup("CLEAVE!", 0.5, 0.36, (255, 70, 90), large=True))
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.55)
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=2.05, power_scale=power_scale, on_impact=impact_void)
+        elif g == GestureType.DUAL_FIST:
+            # Yuji BLACK FLASH BARRAGE: four consecutive Black Flashes on the nearest curses (or the aim point)
+            ranked = sorted(self.monsters, key=lambda mm: math.hypot(mm.x - tgt.x, mm.y - tgt.y))[:4]
+            hits = [Vec3(mm.x, mm.y, self.world.terrain.get_height_at(mm.x, mm.y)) for mm in ranked]
+            while len(hits) < 4:
+                k = len(hits)
+                hx = tgt.x + (k - 1.5) * 3.2
+                hy = tgt.y + (k % 2) * 3.0
+                hits.append(Vec3(hx, hy, self.world.terrain.get_height_at(hx, hy)))
+            dur = 1.25
+            entry_bf = self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=dur, power_scale=power_scale, extra_targets=hits)
+            self._barrage_queue = [
+                (self.time_sec + dur * (0.08 + k * (0.70 / len(hits))), hits[k], eff_dmg) for k in range(len(hits))
+            ]
+            self.popups.append(HudPopup("BLACK FLASH BARRAGE — IN THE ZONE!", 0.5, 0.30, (255, 50, 80), large=True))
+            entry_bf.current_pos = Vec3(tgt)
+
+        elif g == GestureType.DUAL_HORNS:
+            # Yuji PIERCING BLOOD: a hypersonic line of compressed blood through everything in its path
+            start = self.staff_crystal_world + Vec3(0.0, 0.0, -1.1)
+            dir_v = Vec3(tgt.x - start.x, tgt.y - start.y, 0.0)
+            if dir_v.length() < 0.01:
+                dir_v = Vec3(0, 1, 0)
+            dir_v.normalize()
+            far = Vec3(start.x + dir_v.x * 110.0, start.y + dir_v.y * 110.0, 0.0)
+            self.screen_shake = max(self.screen_shake, 8.0)
+            for m in list(self.monsters):
+                rel_x, rel_y = m.x - start.x, m.y - start.y
+                along = rel_x * dir_v.x + rel_y * dir_v.y
+                perp = abs(rel_x * dir_v.y - rel_y * dir_v.x)
+                if along > 0.0 and perp <= 2.2:
+                    self._damage_monster_3d(m, eff_dmg, (235, 25, 45), element_tag="glaive")
+            self.city.slash(start.x, start.y, far.x, far.y, width=1.4, cut_z=None)
+            for k in range(1, 12):
+                bx, by = start.x + dir_v.x * k * 9.0, start.y + dir_v.y * k * 9.0
+                if 6.0 < by < 120.0:
+                    self.world.terrain.apply_spell_impact(
+                        bx, by, 1.2, crater_depth=0.35,
+                        inner_color=(0.55, 0.02, 0.06, 1.0),
+                        rim_color=(0.30, 0.02, 0.05, 1.0),
+                    )
+            self.popups.append(HudPopup("PIERCING BLOOD!", 0.5, 0.34, (255, 40, 60), large=True))
+            self.vfx.spawn_spell_3d(spell, start, tgt, duration=0.6, power_scale=power_scale)
 
         elif g == GestureType.DUAL_PALM:
             # Domain Expansion: MALEVOLENT SHRINE (Sukuna)
@@ -889,21 +880,6 @@ class Panda3DMageDuelApp:
                 self.city.slash(cx - 3.0, 12.0, cx + 3.0, 112.0, width=3.0)
             self.popups.append(HudPopup("DOMAIN EXPANSION: MALEVOLENT SHRINE!", 0.5, 0.34, (255, 55, 75), large=True))
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, Vec3(0, 20, 0), duration=0.98)
-
-        elif g == GestureType.DUAL_FIST:
-            # Ten Shadows: Divine General MAHORAGA rises and brings the Sword of Extermination down 3 times
-            def mahoraga_slam(sx: float, sy: float, ps: float, d: float = eff_dmg) -> None:
-                self.screen_shake = max(self.screen_shake, 22.0)
-                self.sfx.play_spell(GestureType.FIST)
-                self._apply_3d_environmental_effect(GestureType.FIST, sx, sy, radius=11.0 * ps, depth_mult=1.3 * ps)
-                self.city.slash(sx, sy + 12.0, sx, sy - 14.0, width=2.6)
-                self._city_slash_scars(sx, sy + 6.0, sx, sy - 9.0)
-                self._damage_monsters_in_radius(sx, sy, 13.0 * ps, d * 0.6, spell_rgb, element_tag="glaive")
-                self.popups.append(HudPopup("SWORD OF EXTERMINATION!", 0.5, 0.36, (255, 235, 160), large=True))
-
-            self.shiki.summon_mahoraga(tgt, mahoraga_slam)
-            self.screen_shake = max(self.screen_shake, 10.0)
-            self.popups.append(HudPopup("EIGHT-HANDLED SWORD DIVERGENT SILA DIVINE GENERAL MAHORAGA!", 0.5, 0.30, (255, 225, 140), large=True))
 
         elif g == GestureType.DUAL_PEACE:
             # Domain Expansion: UNLIMITED VOID (Gojo) — Cosmic Event Horizon & Total Sensory Stasis!
@@ -927,25 +903,6 @@ class Panda3DMageDuelApp:
             self.popups.append(HudPopup("DOMAIN EXPANSION: UNLIMITED VOID!", 0.5, 0.32, (160, 235, 255), large=True))
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.78, extra_targets=pts)
 
-        elif g == GestureType.DUAL_HORNS:
-            # Ten Shadows: DIVINE DOGS — White & Black wolves sprint down the avenue mauling everything
-            def dog_bite(bx: float, by: float, d: float = eff_dmg) -> None:
-                for m in list(self.monsters):
-                    if math.hypot(m.x - bx, m.y - by) <= 4.4:
-                        m.rooted_timer = max(m.rooted_timer, 0.8)
-                        self._damage_monster_3d(m, d * 0.5, spell_rgb, element_tag="glaive")
-                self.city.apply_blast(bx, by, None, 4.8, power=0.95, mode="blast", color=(0.55, 0.45, 0.9, 1.0), fx=False)
-                for prop in self.world.props:
-                    if not prop.destroyed and math.hypot(prop.x - bx, prop.y - by) <= 3.5:
-                        prop.sway_kick = 1.0
-                        prop.hp -= 30.0
-                        if prop.hp <= 0.0 or prop.kind == "powder_barrel":
-                            self._destroy_prop_3d(prop)
-
-            self.shiki.summon_divine_dogs(dog_bite)
-            self.screen_shake = max(self.screen_shake, 8.0)
-            self.popups.append(HudPopup("TEN SHADOWS: DIVINE DOGS!", 0.5, 0.34, (230, 220, 255), large=True))
-
         elif g == GestureType.DUAL_SPIDER:
             def impact_supernova(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
                 self.screen_shake = max(self.screen_shake, 26.0)
@@ -957,14 +914,21 @@ class Panda3DMageDuelApp:
 
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.16, power_scale=power_scale, on_impact=impact_supernova)
 
-        elif g == GestureType.VENOM_MIASMA:
-            # Emerald Plague Storm (2-Hand Fusion): corrosive acid clouds melt armor & poison all foes!
-            self.screen_shake = max(self.screen_shake, 13.0)
-            for m in list(self.monsters):
-                m.poison_timer = max(m.poison_timer, 7.0)
-                self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="venom")
-            self.popups.append(HudPopup("EMERALD PLAGUE MIASMA!", 0.5, 0.38, (115, 255, 135), large=True))
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, Vec3(0.0, 48.0, self.world.terrain.get_height_at(0.0, 48.0)), duration=1.45)
+    def _update_black_flash_barrage(self) -> None:
+        """Land queued Black Flash Barrage strikes as their visuals hit."""
+        queue = getattr(self, "_barrage_queue", None)
+        if not queue:
+            return
+        remaining = []
+        for t_hit, pos, dmg in queue:
+            if self.time_sec < t_hit:
+                remaining.append((t_hit, pos, dmg))
+                continue
+            self.screen_shake = max(self.screen_shake, 16.0)
+            self.sfx.play_spell(GestureType.FIST)
+            self._apply_3d_environmental_effect(GestureType.FIST, pos.x, pos.y, radius=8.0, depth_mult=1.0)
+            self._damage_monsters_in_radius(pos.x, pos.y, 6.5, dmg, (255, 35, 65), element_tag="glaive")
+        self._barrage_queue = remaining
 
     def _update_active_field_spells_and_electricity(
         self,
@@ -1554,7 +1518,7 @@ class Panda3DMageDuelApp:
 
         pygame.draw.rect(surf, (24, 52, 92, 245), self.manual_btn_rect, border_radius=6)
         pygame.draw.rect(surf, (115, 220, 255, 255), self.manual_btn_rect, 2, border_radius=6)
-        surf.blit(self.font_xs.render("[M / TAB] JJK MANUAL (22)", True, (225, 248, 255)), (40, 58))
+        surf.blit(self.font_xs.render(f"[M / TAB] JJK MANUAL ({len(SPELLS_BY_GESTURE)})", True, (225, 248, 255)), (40, 58))
 
         surf.blit(self.font_md.render(f"WAVE {self.wave}", True, (125, 225, 255)), (270, 22))
         city_pct = int(round(self.city.destruction_ratio() * 100))
@@ -1563,7 +1527,7 @@ class Panda3DMageDuelApp:
         tag_txt = f"{self.combo}x BLACK FLASH ZONE!" if self.combo > 1 else "SIX EYES  •  UNLIMITED CE"
         tag_col = (255, 65, 95) if self.combo > 1 else (115, 235, 255)
         surf.blit(self.font_xs.render(tag_txt, True, tag_col), (270, 75))
-        surf.blit(self.font_xs.render("[1] Blue  [2] Red  [E/B] Hollow Purple  [3] Infinity  [5/V] Void", True, (195, 215, 245)), (26, 88))
+        surf.blit(self.font_xs.render("GOJO [1]Blue [2]Red [E]Purple [V]Void  SUKUNA [T][Y][Z][F]  YUJI [4][X][N]", True, (195, 215, 245)), (26, 88))
 
         # 5. Center Banner (auto-fits between top-left panel and top-right PiP!)
         if self.banner_timer > 0.0 and self.banner_text and not self.manual.is_open:

@@ -96,9 +96,16 @@ def draw_hand_pose_diagram(
 
 
 class SpellManualUI:
-    """Interactive medieval Academy Grimoire for learning all 22 single-hand, two-hand & chargeable spells."""
+    """Interactive Jujutsu technique manual & live pose trainer, grouped by sorcerer."""
 
-    TABS = ("ALL (22)", "1-HAND (14)", "2-HAND (8)", "CHARGEABLE")
+    TABS = (
+        f"ALL ({len(SPELLS_BY_GESTURE)})",
+        "GOJO",
+        "SUKUNA",
+        "YUJI",
+        "CHARGEABLE",
+    )
+    _TAB_SORCERER = {1: "GOJO", 2: "SUKUNA", 3: "YUJI"}
 
     def __init__(self, width: int, height: int) -> None:
         self.width = width
@@ -118,11 +125,10 @@ class SpellManualUI:
         self._close_rect = pygame.Rect(width - 140, 48, 86, 34)
 
     def current_spell_list(self) -> List[SpellSpec]:
-        if self.tab_index == 1:
-            return list(SINGLE_HAND_SPELLS.values())
-        if self.tab_index == 2:
-            return list(TWO_HAND_SPELLS.values())
-        if self.tab_index == 3:
+        who = self._TAB_SORCERER.get(self.tab_index)
+        if who is not None:
+            return [sp for sp in SPELLS_BY_GESTURE.values() if sp.sorcerer == who]
+        if self.tab_index == 4:
             return [sp for sp in SPELLS_BY_GESTURE.values() if sp.is_chargeable]
         return list(SPELLS_BY_GESTURE.values())
 
@@ -279,8 +285,8 @@ class SpellManualUI:
 
         # Spell Title & Unlimited Badge
         screen.blit(self.font_lg.render(selected_sp.spell_name.upper(), True, sp_rgb), (rx, ry))
-        mode_badge = "TWO-HAND FUSION SPELL" if selected_sp.is_two_handed else "SINGLE-HAND SPELL"
-        sub_line = f"{mode_badge}  •  {selected_sp.element}  •  UNLIMITED CASTING  •  Key [{selected_sp.key_hint}]"
+        mode_badge = "TWO-HAND TECHNIQUE" if selected_sp.is_two_handed else "ONE-HAND TECHNIQUE"
+        sub_line = f"{selected_sp.sorcerer}  •  {mode_badge}  •  {selected_sp.element}  •  Key [{selected_sp.key_hint}]"
         screen.blit(self.font_xs.render(sub_line, True, (245, 218, 135)), (rx, ry + 36))
 
         # Description (word-wrapped cleanly inside right page) & Chargeable Tier Progression Stats
@@ -317,6 +323,9 @@ class SpellManualUI:
 
         hdr = f"HOW TO FORM POSE:  {selected_sp.gesture_label}  ({selected_sp.finger_hint})"
         screen.blit(self.font_sm.render(hdr, True, (255, 240, 195)), (diag_box.x + 14, diag_box.y + 10))
+        if selected_sp.lore:
+            lore_col = (140, 235, 160) if selected_sp.lore.startswith("CANON") else (190, 180, 160)
+            screen.blit(self.font_xs.render(selected_sp.lore[:120], True, lore_col), (diag_box.x + 14, diag_box.y + 32))
 
         if len(selected_sp.hand_diagrams) == 1:
             draw_hand_pose_diagram(

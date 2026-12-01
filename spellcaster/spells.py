@@ -1,4 +1,4 @@
-"""Jujutsu Kaisen Unlimited Cursed Technique Library: Satoru Gojo Limitless (Blue/Red/Purple/Infinity/Void) & Iconic Sorcerers."""
+"""Jujutsu Kaisen cursed techniques of Satoru Gojo, Ryomen Sukuna and Yuji Itadori."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -7,33 +7,33 @@ from typing import Dict, List, Optional, Tuple
 
 
 class GestureType(str, Enum):
+    """Detected hand POSES (and technique slots). Some poses have no technique of their own."""
+
     NONE = "NONE"
     UNKNOWN = "UNKNOWN"
-    # 14 Single-Hand Sorcerer Mudras & Signs
-    L_SIGN = "L_SIGN"               # [1] Gojo - Lapse: Blue (Ao)
-    POINT = "POINT"                 # [2] Gojo - Reversal: Red (Aka)
+    L_SIGN = "L_SIGN"               # [1] Gojo - Lapse: Blue
+    POINT = "POINT"                 # [2] Gojo - Reversal: Red
     OPEN_PALM = "OPEN_PALM"         # [3] Gojo - Neutral Limitless: Infinity
-    FIST = "FIST"                   # [4] Black Flash (Kokusen)
-    PEACE = "PEACE"                 # [5] Gojo - Taishakuten Sign: Unlimited Void
-    THUMBS_UP = "THUMBS_UP"         # [6] Reverse Cursed Technique (RCT)
-    SPIDER = "SPIDER"               # [7] Geto/Kenjaku - Maximum: Uzumaki
-    HORNS = "HORNS"                 # [8] Uraume - Frost Calm
-    THREE_FINGERS = "THREE_FINGERS" # [9] Inumaki - Cursed Speech: Blast Away!
-    SHAKA = "SHAKA"                 # [0] Megumi - Ten Shadows: Nue
-    STAR_PINCH = "STAR_PINCH"       # [E] Gojo Pinch-Flick - Hollow Technique: Purple!
-    PINKY_SPARK = "PINKY_SPARK"     # [K] Kashimo - Mythical Beast Amber Lightning
-    VULCAN_BLADE = "VULCAN_BLADE"   # [T] Sukuna - Dismantle (Kai)
-    CLAW_THORN = "CLAW_THORN"       # [Y] Choso - Piercing Blood & Crimson Bind
-    CROSSED_FINGERS = "CROSSED_FINGERS"  # Pose only: middle crossed over index (Gojo's Unlimited Void sign)
-    # 8 Two-Handed Domain Expansions & Convergence Fusions
-    FIRESTORM_FUSION = "FIRESTORM_FUSION"  # [B] Gojo 2-Hand Red + Blue -> 200% Hollow Purple!
-    DUAL_PEACE = "DUAL_PEACE"              # [V] Domain Expansion: Unlimited Void
-    DUAL_PALM = "DUAL_PALM"                # [Z] Domain Expansion: Malevolent Shrine
-    DUAL_FIST = "DUAL_FIST"                # [X] Jogo - Maximum: Meteor
-    DUAL_HORNS = "DUAL_HORNS"              # [N] Maximum: Dead Calm Glacier
-    DUAL_SPIDER = "DUAL_SPIDER"            # [G] Gojo - Shinjuku Unlimited Hollow Nuke
+    FIST = "FIST"                   # [4] Yuji - Divergent Fist / Black Flash
+    PEACE = "PEACE"                 # [5] Gojo - Six Eyes Overload
+    THUMBS_UP = "THUMBS_UP"         # [6] Reverse Cursed Technique
+    SPIDER = "SPIDER"               # Pose: thumb + index + pinky (also casts Hollow Purple)
+    HORNS = "HORNS"                 # Pose: index + pinky (canon Hollow Purple sign / Enmaten half)
+    THREE_FINGERS = "THREE_FINGERS" # Pose only
+    SHAKA = "SHAKA"                 # Pose only
+    STAR_PINCH = "STAR_PINCH"       # [E] Gojo - Hollow Technique: Purple
+    PINKY_SPARK = "PINKY_SPARK"     # Pose only
+    VULCAN_BLADE = "VULCAN_BLADE"   # [T] Sukuna - Dismantle
+    CLAW_THORN = "CLAW_THORN"       # [Y] Sukuna - Cleave
+    CROSSED_FINGERS = "CROSSED_FINGERS"  # Pose: middle crossed over index (Gojo's Unlimited Void sign)
+    FIRESTORM_FUSION = "FIRESTORM_FUSION"  # [B] Gojo - 200% Hollow Purple (Red + Blue)
+    DUAL_PEACE = "DUAL_PEACE"              # [V] Gojo - Domain Expansion: Unlimited Void
+    DUAL_PALM = "DUAL_PALM"                # [Z] Sukuna - Domain Expansion: Malevolent Shrine
+    DUAL_FIST = "DUAL_FIST"                # [X] Yuji - Black Flash Barrage
+    DUAL_HORNS = "DUAL_HORNS"              # [N] Yuji - Piercing Blood
+    DUAL_SPIDER = "DUAL_SPIDER"            # [G] Gojo - Unlimited Hollow Nuke
     SOLAR_SPIRIT = "SOLAR_SPIRIT"          # [F] Sukuna - Divine Flame: Open (Fuga)
-    VENOM_MIASMA = "VENOM_MIASMA"          # [U] Death Painting: Rot Technique
+    VENOM_MIASMA = "VENOM_MIASMA"          # Unused slot
 
 
 class SpellCategory(str, Enum):
@@ -73,6 +73,7 @@ class SpellSpec:
     max_charge_time: float = 1.65
     tier_names: Tuple[str, str, str] = ("", "", "")
     lore: str = ""
+    sorcerer: str = "GOJO"
 
 
 SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
@@ -161,7 +162,7 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
     ),
     GestureType.FIST: SpellSpec(
         gesture=GestureType.FIST,
-        gesture_label="Cursed Fist",
+        gesture_label="Yuji: Divergent Fist",
         finger_hint="Closed Fist (Hold for Black Flash!)",
         spell_name="Black Flash",
         category=SpellCategory.AOE_OFFENSE,
@@ -172,13 +173,15 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         damage=82.0,
         radius=215.0,
         charge_time=0.26,
-        description="Kokusen! Strikes within 0.000001s to unleash pitch-black & crimson fractal spatial lightning at 2.5^x critical force!",
+        description="Yuji Itadori's Kokusen! Cursed energy hits within 0.000001s of the punch, distorting space in a pitch-black & crimson flash at 2.5x force!",
         is_two_handed=False,
         hand_diagrams=((False, False, False, False, False),),
         key_hint="4",
         is_chargeable=True,
         max_charge_time=1.60,
         tier_names=("Divergent Fist", "Black Flash", "ZONE BLACK FLASH"),
+        lore="Yuji Itadori: Divergent Fist's delayed cursed-energy impact; perfect timing triggers Black Flash.",
+        sorcerer="YUJI",
     ),
     GestureType.PEACE: SpellSpec(
         gesture=GestureType.PEACE,
@@ -220,104 +223,6 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         hand_diagrams=((True, False, False, False, False),),
         key_hint="6",
     ),
-    GestureType.SPIDER: SpellSpec(
-        gesture=GestureType.SPIDER,
-        gesture_label="Curse Seal (ILY)",
-        finger_hint="Thumb + Index + Pinky (Chargeable!)",
-        spell_name="Maximum: Uzumaki",
-        category=SpellCategory.ULTIMATE,
-        element="Cursed Spirit Manipulation",
-        color_bgr=(215, 55, 165),
-        mana_cost=0.0,
-        cooldown=1.20,
-        damage=94.0,
-        radius=250.0,
-        charge_time=0.30,
-        description="Geto / Kenjaku's Maximum Technique: condenses thousands of curses into a spiraling abyssal gravity vortex!",
-        is_two_handed=False,
-        hand_diagrams=((True, True, False, False, True),),
-        key_hint="7",
-        is_chargeable=True,
-        max_charge_time=1.70,
-        tier_names=("Cursed Swirl", "Spiral Uzumaki", "MAXIMUM: UZUMAKI"),
-    ),
-    GestureType.HORNS: SpellSpec(
-        gesture=GestureType.HORNS,
-        gesture_label="Frost Pinch (OK)",
-        finger_hint="Pinch Thumb+Index; 3 Fingers Up",
-        spell_name="Frost Calm",
-        category=SpellCategory.CROWD_CONTROL,
-        element="Ice Formation",
-        color_bgr=(255, 245, 165),
-        mana_cost=0.0,
-        cooldown=0.72,
-        damage=40.0,
-        radius=220.0,
-        charge_time=0.25,
-        description="Uraume's supercooled Cursed Energy cloud that flash-freezes Cursed Spirits inside jagged glacier spires!",
-        is_two_handed=False,
-        hand_diagrams=((False, False, True, True, True),),
-        key_hint="8",
-        lore="Game-original pose (Uraume has no known hand sign).",
-    ),
-    GestureType.THREE_FINGERS: SpellSpec(
-        gesture=GestureType.THREE_FINGERS,
-        gesture_label="Snake & Fangs (3)",
-        finger_hint="Index + Middle + Ring",
-        spell_name="Speech: Blast Away!",
-        category=SpellCategory.CROWD_CONTROL,
-        element="Cursed Speech",
-        color_bgr=(220, 245, 130),
-        mana_cost=0.0,
-        cooldown=0.70,
-        damage=42.0,
-        radius=235.0,
-        charge_time=0.25,
-        description="Inumaki's Cursed Speech ('Buttobe!'): unleashes a sonic sigil shockwave hurling curses far down Shibuya Avenue!",
-        is_two_handed=False,
-        hand_diagrams=((False, True, True, True, False),),
-        key_hint="9",
-    ),
-    GestureType.SHAKA: SpellSpec(
-        gesture=GestureType.SHAKA,
-        gesture_label="Nue Wings (2 Hands)",
-        finger_hint="Both Hands open, thumbs hooked together, fingers spread like wings",
-        spell_name="Ten Shadows: Nue",
-        category=SpellCategory.OFFENSE,
-        element="Ten Shadows",
-        color_bgr=(255, 115, 235),
-        mana_cost=0.0,
-        cooldown=0.55,
-        damage=30.0,
-        radius=265.0,
-        charge_time=0.24,
-        description="Megumi Fushiguro's winged shikigami swoops in with 5 homing purple cursed-lightning strikes!",
-        is_two_handed=True,
-        hand_diagrams=((True, True, True, True, True), (True, True, True, True, True)),
-        key_hint="0",
-        lore="CANON SIGN: hands clapped together imitating wings (JJK wiki: Nue).",
-    ),
-    GestureType.PINKY_SPARK: SpellSpec(
-        gesture=GestureType.PINKY_SPARK,
-        gesture_label="Nyoi Conduit (Pinky)",
-        finger_hint="Only Pinky finger up (Chargeable!)",
-        spell_name="Kashimo Lightning",
-        category=SpellCategory.CHARGEABLE,
-        element="Mythical Beast Amber",
-        color_bgr=(255, 215, 65),
-        mana_cost=0.0,
-        cooldown=0.82,
-        damage=56.0,
-        radius=255.0,
-        charge_time=0.24,
-        description="Hajime Kashimo's Cursed Electricity orb: drifts down the street firing sure-hit fractal lightning into curses & Veil pylons!",
-        is_two_handed=False,
-        hand_diagrams=((False, False, False, False, True),),
-        key_hint="K",
-        is_chargeable=True,
-        max_charge_time=1.65,
-        tier_names=("Charge Bolt", "Nyoi Discharge", "MYTHICAL BEAST AMBER"),
-    ),
     GestureType.VULCAN_BLADE: SpellSpec(
         gesture=GestureType.VULCAN_BLADE,
         gesture_label="Shrine Split-V",
@@ -335,24 +240,28 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         is_two_handed=False,
         hand_diagrams=((False, True, True, True, True),),
         key_hint="T",
+        lore="Sukuna: Dismantle, the default ranged slash of his Shrine technique.",
+        sorcerer="SUKUNA",
     ),
     GestureType.CLAW_THORN: SpellSpec(
         gesture=GestureType.CLAW_THORN,
-        gesture_label="Crimson Claw (Mid+Ring)",
+        gesture_label="Shrine Hook (Mid+Ring)",
         finger_hint="Middle + Ring fingers up",
-        spell_name="Piercing Blood Bind",
-        category=SpellCategory.CROWD_CONTROL,
-        element="Blood Manipulation",
-        color_bgr=(65, 35, 235),
+        spell_name="Sukuna: Cleave",
+        category=SpellCategory.OFFENSE,
+        element="Shrine Slash",
+        color_bgr=(70, 30, 240),
         mana_cost=0.0,
-        cooldown=0.75,
-        damage=46.0,
-        radius=220.0,
-        charge_time=0.24,
-        description="Choso's Blood Manipulation: erupts hardened crimson blood spikes that snare curses in place & siphon Vitality!",
+        cooldown=0.55,
+        damage=74.0,
+        radius=200.0,
+        charge_time=0.22,
+        description="Hachi! A touch-range slash that adjusts itself to the target's toughness and cursed energy, carving it apart in one stroke.",
         is_two_handed=False,
         hand_diagrams=((False, False, True, True, False),),
         key_hint="Y",
+        lore="Sukuna: Cleave adapts to the target's toughness & cursed energy. Pose is game-original.",
+        sorcerer="SUKUNA",
     ),
     # --- 8 TWO-HANDED DOMAIN EXPANSIONS & CONVERGENCE FUSIONS ---
     GestureType.FIRESTORM_FUSION: SpellSpec(
@@ -413,25 +322,7 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         hand_diagrams=((False, True, False, False, True), (False, True, False, False, True)),
         key_hint="Z",
         lore="CANON SIGN: two-handed Enma Palm Sign (Enmaten no Shoin), mudra of the Buddhist god of death.",
-    ),
-    GestureType.DUAL_FIST: SpellSpec(
-        gesture=GestureType.DUAL_FIST,
-        gesture_label="Mahoraga Summon (2 Fists)",
-        finger_hint="Both Hands: Closed fists, arms thrust forward",
-        spell_name="Ten Shadows: Mahoraga",
-        category=SpellCategory.FUSION,
-        element="Eight-Handled Sword Divine General",
-        color_bgr=(80, 215, 255),
-        mana_cost=0.0,
-        cooldown=1.50,
-        damage=118.0,
-        radius=350.0,
-        charge_time=0.34,
-        description="\"With this treasure I summon...\" The Divine General Mahoraga rises behind the curses and brings the Sword of Extermination down three times!",
-        is_two_handed=True,
-        hand_diagrams=((False, False, False, False, False), (False, False, False, False, False)),
-        key_hint="X",
-        lore="CANON SIGN: both arms extended forward with fists closed (JJK wiki: Mahoraga).",
+        sorcerer="SUKUNA",
     ),
     GestureType.SOLAR_SPIRIT: SpellSpec(
         gesture=GestureType.SOLAR_SPIRIT,
@@ -453,6 +344,7 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         is_chargeable=True,
         max_charge_time=1.90,
         tier_names=("Flame Arrow", "Kamino Pillar", "DIVINE FLAME: FUGA"),
+        sorcerer="SUKUNA",
     ),
     GestureType.DUAL_SPIDER: SpellSpec(
         gesture=GestureType.DUAL_SPIDER,
@@ -475,42 +367,45 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         max_charge_time=1.85,
         tier_names=("Remote Convergence", "Ad-Lib Hollow Sphere", "UNLIMITED HOLLOW NUKE"),
     ),
+    GestureType.DUAL_FIST: SpellSpec(
+        gesture=GestureType.DUAL_FIST,
+        gesture_label="Yuji: Twin Fists",
+        finger_hint="Both Hands: Closed fists",
+        spell_name="Black Flash Barrage",
+        category=SpellCategory.FUSION,
+        element="Spatial Distortion",
+        color_bgr=(40, 10, 235),
+        mana_cost=0.0,
+        cooldown=1.35,
+        damage=70.0,
+        radius=350.0,
+        charge_time=0.30,
+        description="In the zone, Yuji chains Black Flash after Black Flash — four consecutive spatial distortions tear through the nearest curses.",
+        is_two_handed=True,
+        hand_diagrams=((False, False, False, False, False), (False, False, False, False, False)),
+        key_hint="X",
+        lore="Yuji Itadori: consecutive Black Flashes once he enters 'the zone' (vs. Mahito, vs. Sukuna).",
+        sorcerer="YUJI",
+    ),
     GestureType.DUAL_HORNS: SpellSpec(
         gesture=GestureType.DUAL_HORNS,
-        gesture_label="Divine Dogs (2 Hands)",
-        finger_hint="Both Hands open & clasped together, thumbs up as ears",
-        spell_name="Ten Shadows: Divine Dogs",
-        category=SpellCategory.FUSION,
-        element="Ten Shadows",
-        color_bgr=(230, 200, 175),
+        gesture_label="Yuji: Pressed Palms",
+        finger_hint="Both Hands: Open palms pressed together",
+        spell_name="Piercing Blood",
+        category=SpellCategory.BEAM,
+        element="Blood Manipulation",
+        color_bgr=(40, 20, 220),
         mana_cost=0.0,
-        cooldown=1.25,
-        damage=84.0,
-        radius=345.0,
-        charge_time=0.30,
-        description="Megumi's twin shadow wolves burst from the ground and tear down the avenue, mauling curses and smashing everything in their path!",
+        cooldown=1.10,
+        damage=96.0,
+        radius=300.0,
+        charge_time=0.28,
+        description="Yuji compresses his blood between pressed palms and releases it as a supersonic crimson line that pierces everything in its path.",
         is_two_handed=True,
         hand_diagrams=((True, True, True, True, True), (True, True, True, True, True)),
         key_hint="N",
-        lore="CANON SIGN: hands clasped into a dog-head shadow puppet (JJK wiki: Divine Dogs).",
-    ),
-    GestureType.VENOM_MIASMA: SpellSpec(
-        gesture=GestureType.VENOM_MIASMA,
-        gesture_label="Dual Blood Seals",
-        finger_hint="Both Hands: Shaka or Claw",
-        spell_name="Death Painting: Rot",
-        category=SpellCategory.FUSION,
-        element="Corrosive Cursed Blood",
-        color_bgr=(85, 235, 135),
-        mana_cost=0.0,
-        cooldown=1.40,
-        damage=78.0,
-        radius=350.0,
-        charge_time=0.30,
-        description="Eso & Kechizu's Decay Technique: blankets the avenue in corrosive cursed-blood mist that melts armor & poisons curses!",
-        is_two_handed=True,
-        hand_diagrams=((True, False, False, False, True), (True, False, False, False, True)),
-        key_hint="U",
+        lore="CANON SIGN: palms pressed together to compress blood before firing Piercing Blood.",
+        sorcerer="YUJI",
     ),
 }
 
@@ -525,10 +420,9 @@ TWO_HAND_SPELLS: Dict[GestureType, SpellSpec] = {
 
 # Physical single-hand pose -> technique slot. Poses not listed map to the slot of the same name.
 POSE_TO_TECHNIQUE: Dict[GestureType, GestureType] = {
-    GestureType.HORNS: GestureType.STAR_PINCH,          # Index + pinky = Hollow Purple (canon)
-    GestureType.STAR_PINCH: GestureType.HORNS,          # OK-pinch = Frost Calm
-    GestureType.CROSSED_FINGERS: GestureType.DUAL_PEACE,  # Crossed fingers = Unlimited Void (canon)
-    GestureType.SHAKA: GestureType.HORNS,               # Shaka also triggers Frost Calm (Nue is now 2-handed)
+    GestureType.HORNS: GestureType.STAR_PINCH,            # Index + pinky = Hollow Purple (canon sign)
+    GestureType.SPIDER: GestureType.STAR_PINCH,           # Same sign with the thumb relaxed outward
+    GestureType.CROSSED_FINGERS: GestureType.DUAL_PEACE,  # Crossed fingers = Unlimited Void (canon sign)
 }
 
 
@@ -540,17 +434,17 @@ def technique_for_pose(pose: GestureType) -> GestureType:
     return tech if tech in SPELLS_BY_GESTURE else GestureType.UNKNOWN
 
 
-def _hooked_thumb_wings(
+def _palms_pressed(
     pts_a: Optional[List[Tuple[float, float]]],
     pts_b: Optional[List[Tuple[float, float]]],
 ) -> bool:
-    """Nue: thumbs hooked together near the centre while the fingertips spread far apart like wings."""
+    """Piercing Blood: both palms pressed together (palm centres close relative to hand size)."""
     if not pts_a or not pts_b or len(pts_a) < 21 or len(pts_b) < 21:
-        return False
+        return True  # No geometry (keyboard / tests): accept the pose pair as-is
     palm = max(math.hypot(pts_a[0][0] - pts_a[9][0], pts_a[0][1] - pts_a[9][1]), 1.0)
-    thumb_gap = math.hypot(pts_a[4][0] - pts_b[4][0], pts_a[4][1] - pts_b[4][1]) / palm
-    wing_gap = math.hypot(pts_a[12][0] - pts_b[12][0], pts_a[12][1] - pts_b[12][1]) / palm
-    return thumb_gap < 0.55 and wing_gap > 1.6
+    ca = ((pts_a[0][0] + pts_a[9][0]) * 0.5, (pts_a[0][1] + pts_a[9][1]) * 0.5)
+    cb = ((pts_b[0][0] + pts_b[9][0]) * 0.5, (pts_b[0][1] + pts_b[9][1]) * 0.5)
+    return math.hypot(ca[0] - cb[0], ca[1] - cb[1]) / palm < 1.1
 
 
 def resolve_dual_hand_gesture(
@@ -561,7 +455,7 @@ def resolve_dual_hand_gesture(
 ) -> Optional[GestureType]:
     """Map a pair of simultaneous single-hand POSES into a two-handed technique."""
     pair = {g1, g2}
-    # Gojo Red (Point) + Blue (L-Sign / Open Palm / Three Fingers) -> 200% Hollow Purple Convergence!
+    # Gojo Red (Point) + Blue (L-Sign / Open Palm / Three Fingers) -> 200% Hollow Purple
     if pair in (
         {GestureType.POINT, GestureType.L_SIGN},
         {GestureType.POINT, GestureType.OPEN_PALM},
@@ -569,15 +463,13 @@ def resolve_dual_hand_gesture(
         {GestureType.L_SIGN, GestureType.OPEN_PALM},
     ):
         return GestureType.FIRESTORM_FUSION
-    # Sukuna's Enmaten seal: both hands index + pinky up (thumbs tucked or touching) -> Malevolent Shrine
+    # Sukuna's Enmaten seal: both hands index + pinky up -> Malevolent Shrine
     if pair <= {GestureType.HORNS, GestureType.SPIDER} and GestureType.HORNS in pair:
         return GestureType.DUAL_PALM
-    # Megumi's shadow puppets: open hands -> Nue (hooked thumbs, spread wings) or Divine Dogs (clasped)
-    if g1 == GestureType.OPEN_PALM and g2 == GestureType.OPEN_PALM:
-        if _hooked_thumb_wings(pts1, pts2):
-            return GestureType.SHAKA
+    # Yuji's Piercing Blood: open palms pressed together
+    if g1 == GestureType.OPEN_PALM and g2 == GestureType.OPEN_PALM and _palms_pressed(pts1, pts2):
         return GestureType.DUAL_HORNS
-    # Mahoraga: both fists thrust forward
+    # Yuji's Black Flash Barrage: both fists
     if g1 == GestureType.FIST and g2 == GestureType.FIST:
         return GestureType.DUAL_FIST
     # Unlimited Void sign held with one or both hands
@@ -587,9 +479,9 @@ def resolve_dual_hand_gesture(
         g1 == GestureType.L_SIGN and g2 == GestureType.L_SIGN
     ):
         return GestureType.SOLAR_SPIRIT
-    if g1 == GestureType.SPIDER and g2 == GestureType.SPIDER:
+    if (g1 == GestureType.SPIDER and g2 == GestureType.SPIDER) or (
+        g1 == GestureType.STAR_PINCH and g2 == GestureType.STAR_PINCH
+    ):
         return GestureType.DUAL_SPIDER
-    if pair <= {GestureType.SHAKA, GestureType.PINKY_SPARK, GestureType.CLAW_THORN}:
-        return GestureType.VENOM_MIASMA
     return None
 

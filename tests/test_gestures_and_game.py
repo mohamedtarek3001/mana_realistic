@@ -72,32 +72,45 @@ def make_hand_landmarks(
 
 class TestGestureClassification(unittest.TestCase):
     def test_all_fourteen_single_hand_poses_and_eight_dual_fusions(self) -> None:
-        from spellcaster.spells import resolve_dual_hand_gesture
+        from spellcaster.spells import resolve_dual_hand_gesture, technique_for_pose
 
+        # (finger flags, detected pose, technique cast or UNKNOWN for poses with no technique)
         cases = [
-            ((False, True, False, False, False), GestureType.POINT, SpellCategory.OFFENSE),
-            ((True, True, False, False, False), GestureType.L_SIGN, SpellCategory.BEAM),
-            ((False, True, True, False, False), GestureType.PEACE, SpellCategory.CROWD_CONTROL),
-            ((False, True, True, True, False), GestureType.THREE_FINGERS, SpellCategory.CROWD_CONTROL),
-            ((True, True, True, True, True), GestureType.OPEN_PALM, SpellCategory.DEFENSE),
-            ((False, False, False, False, False), GestureType.FIST, SpellCategory.AOE_OFFENSE),
-            ((False, True, False, False, True), GestureType.HORNS, SpellCategory.CROWD_CONTROL),
-            ((True, False, False, False, False), GestureType.THUMBS_UP, SpellCategory.SUPPORT),
-            ((True, False, False, False, True), GestureType.SHAKA, SpellCategory.OFFENSE),
-            ((True, True, False, False, True), GestureType.SPIDER, SpellCategory.ULTIMATE),
-            ((False, False, True, True, True), GestureType.STAR_PINCH, SpellCategory.CHARGEABLE),
-            ((False, False, False, False, True), GestureType.PINKY_SPARK, SpellCategory.CHARGEABLE),
-            ((False, False, True, True, False), GestureType.CLAW_THORN, SpellCategory.CROWD_CONTROL),
+            ((False, True, False, False, False), GestureType.POINT, GestureType.POINT),
+            ((True, True, False, False, False), GestureType.L_SIGN, GestureType.L_SIGN),
+            ((False, True, True, False, False), GestureType.PEACE, GestureType.PEACE),
+            ((False, True, True, True, False), GestureType.THREE_FINGERS, GestureType.UNKNOWN),
+            ((True, True, True, True, True), GestureType.OPEN_PALM, GestureType.OPEN_PALM),
+            ((False, False, False, False, False), GestureType.FIST, GestureType.FIST),
+            # Canon Hollow Purple sign: index + pinky extended, rest folded
+            ((False, True, False, False, True), GestureType.HORNS, GestureType.STAR_PINCH),
+            ((True, False, False, False, False), GestureType.THUMBS_UP, GestureType.THUMBS_UP),
+            ((True, False, False, False, True), GestureType.SHAKA, GestureType.UNKNOWN),
+            ((True, True, False, False, True), GestureType.SPIDER, GestureType.STAR_PINCH),
+            ((False, False, True, True, True), GestureType.STAR_PINCH, GestureType.STAR_PINCH),
+            ((False, False, False, False, True), GestureType.PINKY_SPARK, GestureType.UNKNOWN),
+            ((False, False, True, True, False), GestureType.CLAW_THORN, GestureType.CLAW_THORN),
         ]
-        for flags, expected_gesture, expected_category in cases:
-            with self.subTest(expected=expected_gesture):
+        for flags, expected_pose, expected_tech in cases:
+            with self.subTest(expected=expected_pose):
                 pts = make_hand_landmarks(*flags)
                 gesture, conf, _ = classify_hand_landmarks(pts)
-                self.assertEqual(gesture, expected_gesture)
+                self.assertEqual(gesture, expected_pose)
                 self.assertGreaterEqual(conf, 0.85)
-                spec = SPELLS_BY_GESTURE[gesture]
-                self.assertEqual(spec.category, expected_category)
-                self.assertEqual(spec.mana_cost, 0.0)
+                self.assertEqual(technique_for_pose(gesture), expected_tech)
+                if expected_tech != GestureType.UNKNOWN:
+                    spec = SPELLS_BY_GESTURE[expected_tech]
+                    self.assertIn(spec.sorcerer, ("GOJO", "SUKUNA", "YUJI"))
+                    self.assertEqual(spec.mana_cost, 0.0)
+
+        # Gojo's Unlimited Void sign: middle finger crossed over the index finger
+        crossed = make_hand_landmarks(False, True, True, False, False)
+        crossed[12] = (crossed[8][0] - 6.0, crossed[12][1])
+        crossed[11] = (crossed[7][0] - 4.0, crossed[11][1])
+        crossed[10] = ((crossed[10][0] + crossed[6][0]) * 0.5, crossed[10][1])
+        c_gest, _, _ = classify_hand_landmarks(crossed)
+        self.assertEqual(c_gest, GestureType.CROSSED_FINGERS)
+        self.assertEqual(technique_for_pose(c_gest), GestureType.DUAL_PEACE)
 
         # Vulcan Split-V (🖖): 4 fingers extended with Index+Middle angled left and Ring+Pinky angled right from MCP
         vulcan_pts = make_hand_landmarks(True, True, True, True, True)
@@ -109,22 +122,25 @@ class TestGestureClassification(unittest.TestCase):
         self.assertEqual(v_gest, GestureType.VULCAN_BLADE)
         self.assertGreaterEqual(v_conf, 0.88)
 
-        # Verify all 8 Two-Handed Domain Expansions & Gojo Red+Blue Convergence Fusions
+        # Two-handed techniques of Gojo, Sukuna and Yuji
         fusion_pairs = [
-            ((GestureType.OPEN_PALM, GestureType.OPEN_PALM), GestureType.DUAL_PALM),
-            ((GestureType.FIST, GestureType.FIST), GestureType.DUAL_FIST),
-            ((GestureType.PEACE, GestureType.PEACE), GestureType.DUAL_PEACE),
-            ((GestureType.POINT, GestureType.L_SIGN), GestureType.FIRESTORM_FUSION),
+            ((GestureType.HORNS, GestureType.HORNS), GestureType.DUAL_PALM),          # Sukuna Enmaten -> Malevolent Shrine
+            ((GestureType.FIST, GestureType.FIST), GestureType.DUAL_FIST),            # Yuji Black Flash Barrage
+            ((GestureType.OPEN_PALM, GestureType.OPEN_PALM), GestureType.DUAL_HORNS),  # Yuji Piercing Blood
+            ((GestureType.POINT, GestureType.L_SIGN), GestureType.FIRESTORM_FUSION),  # Gojo 200% Hollow Purple
             ((GestureType.POINT, GestureType.OPEN_PALM), GestureType.FIRESTORM_FUSION),
-            ((GestureType.HORNS, GestureType.HORNS), GestureType.DUAL_HORNS),
             ((GestureType.SPIDER, GestureType.SPIDER), GestureType.DUAL_SPIDER),
             ((GestureType.THUMBS_UP, GestureType.THUMBS_UP), GestureType.SOLAR_SPIRIT),
-            ((GestureType.SHAKA, GestureType.SHAKA), GestureType.VENOM_MIASMA),
         ]
         for (g1, g2), expected_fusion in fusion_pairs:
             self.assertEqual(resolve_dual_hand_gesture(g1, g2), expected_fusion)
             self.assertEqual(SPELLS_BY_GESTURE[expected_fusion].mana_cost, 0.0)
             self.assertTrue(SPELLS_BY_GESTURE[expected_fusion].is_two_handed)
+        # Unlimited Void works with the crossed-finger sign on either hand
+        self.assertEqual(resolve_dual_hand_gesture(GestureType.CROSSED_FINGERS, GestureType.NONE), GestureType.DUAL_PEACE)
+
+        # Only Gojo, Sukuna and Yuji techniques remain
+        self.assertEqual({sp.sorcerer for sp in SPELLS_BY_GESTURE.values()}, {"GOJO", "SUKUNA", "YUJI"})
 
     def test_rotation_invariance(self) -> None:
         for deg in (-60, -30, 30, 75, 120):

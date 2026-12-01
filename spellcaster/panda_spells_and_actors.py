@@ -854,9 +854,9 @@ class FirstPersonMageRig3D:
         inward_x = 0.24 if is_two_h else 0.0
         tech = active_spell.gesture if active_spell is not None else GestureType.NONE
         lerp_pose = min(1.0, dt * 9.0)
-        # Joined-hand mudras: Enmaten (Malevolent Shrine), Divine Dogs & Nue shadow puppets
-        goal_join = 1.0 if tech in (GestureType.DUAL_PALM, GestureType.DUAL_HORNS, GestureType.SHAKA) else 0.0
-        # Mahoraga summoning: both fists thrust forward
+        # Joined-hand mudras: Enmaten (Malevolent Shrine) and Piercing Blood (palms pressed together)
+        goal_join = 1.0 if tech in (GestureType.DUAL_PALM, GestureType.DUAL_HORNS) else 0.0
+        # Black Flash Barrage: both fists thrust forward
         goal_thrust = 1.0 if tech == GestureType.DUAL_FIST else 0.0
         self._join_amt = getattr(self, "_join_amt", 0.0)
         self._thrust_amt = getattr(self, "_thrust_amt", 0.0)
@@ -866,7 +866,7 @@ class FirstPersonMageRig3D:
         inward_x = inward_x * (1.0 - j) + 0.60 * j
         lift_z = 0.26 * j + 0.20 * t
         push_y = 0.10 * j + 0.48 * t
-        cross_wrist = 0.10 * j if tech == GestureType.SHAKA else 0.0
+        cross_wrist = 0.0
         self.staff_pivot.setPos(0.76 - inward_x - cross_wrist + sway_x * 0.7, 2.22 + thrust_y + push_y, -0.78 + lift_z + sway_z * 0.6 + bob)
         self.hand_pivot.setPos(-0.76 + inward_x + cross_wrist + sway_x * 0.8, 2.18 + thrust_y * 0.9 + push_y, -0.78 + lift_z + sway_z * 0.7 + bob)
         # Rotate palms to face each other when joined; pitch fists forward for Mahoraga
@@ -1212,61 +1212,50 @@ class SpellVFXManager3D:
             subs = [core, shell]
 
         elif g == GestureType.VULCAN_BLADE:
-            # Phantom Glaives: 3 razor crescent spinning aether-steel glaive discs
+            # Sukuna DISMANTLE (Kai): 3 invisible-edged flying crescents, white cores with crimson trails
             for k in range(3):
-                disc = make_ring_disc_node(f"glaive_{k}", 0.55, 1.55, slices=18, color=(0.75, 1.0, 0.92, 0.95))
-                apply_energy_flow_shader(disc, (0.95, 1.0, 0.98, 1.0), (0.22, 0.92, 0.78, 1.0), alpha=0.95, additive=True)
+                disc = make_ring_disc_node(f"dismantle_{k}", 1.25, 1.75, slices=20, color=(1.0, 0.94, 0.94, 0.95))
+                apply_energy_flow_shader(disc, (1.0, 0.98, 0.98, 1.0), (0.92, 0.05, 0.16, 1.0), alpha=0.95, additive=True)
+                disc.setScale(1.0, 0.18, 1.0)
                 disc.reparentTo(root)
                 subs.append(disc)
 
         elif g == GestureType.CLAW_THORN:
-            # Crimson Bramble: 9 twisted thorny blood-briar spikes erupting around target
-            for k in range(9):
-                ang = (k / 9.0) * 2.0 * math.pi
-                rad = 1.6 + (k % 2) * 2.4
-                spike = make_cylinder_node(f"briar_{k}", 0.42, 0.03, 4.8 - (k % 3) * 0.7, slices=7, color=(0.72, 0.12, 0.24, 0.92))
-                apply_energy_flow_shader(spike, (0.98, 0.28, 0.42, 1.0), (0.35, 0.05, 0.12, 1.0), alpha=0.90, additive=False)
-                spike.setPos(target_pos.x + math.cos(ang) * rad, target_pos.y + math.sin(ang) * rad, target_pos.z - 0.3)
-                spike.setR(math.cos(ang) * 22.0)
-                spike.setP(math.sin(ang) * 22.0)
-                spike.reparentTo(root)
-                subs.append(spike)
-            self.particles.emit_burst(target_pos + Vec3(0, 0, 1.2), (0.92, 0.18, 0.32, 0.9), count=20, speed=9.0, start_scale=1.1, end_scale=2.6)
+            # Sukuna CLEAVE (Hachi): adapts to the target's toughness and carves it with a criss-cross of cuts.
+            # The cuts are drawn per-frame as razor-straight fractal slash arcs in update().
+            threshold = 0.18
+            self.particles.emit_burst(target_pos + Vec3(0, 0, 2.0), (1.0, 0.12, 0.22, 0.9), count=int(14 * ps), speed=8.0, start_scale=0.9, end_scale=0.3)
 
-        elif g == GestureType.VENOM_MIASMA:
-            # Emerald Plague Storm: billowing alchemical acid miasma spheres rolling across the valley
-            for k in range(8):
-                ox = -10.5 + k * 3.0
-                oy = (k % 3 - 1) * 4.5
-                cloud = make_sphere_node(f"miasma_{k}", 3.2, 14, 18, color=(0.35, 0.95, 0.32, 0.55))
-                apply_plasma_orb_shader(cloud, (0.68, 1.0, 0.42, 0.52), (0.12, 0.65, 0.22, 0.48), intensity=1.15, turbulence=2.2, additive=True)
-                cloud.setPos(target_pos.x + ox, target_pos.y + oy, target_pos.z + 1.8)
-                cloud.reparentTo(root)
-                subs.append(cloud)
+        elif g == GestureType.DUAL_FIST:
+            # Yuji BLACK FLASH BARRAGE: consecutive Black Flashes, each a pitch-black core blooming in crimson
+            threshold = 0.10
+            hits = extra_targets if extra_targets else [target_pos]
+            for k in range(len(hits)):
+                core = make_sphere_node(f"bf_core_{k}", 1.0, 16, 20, color=(0.05, 0.0, 0.02, 0.98))
+                apply_plasma_orb_shader(core, (1.0, 0.10, 0.20, 0.96), (0.04, 0.0, 0.02, 0.98), intensity=1.7, turbulence=2.2, additive=False)
+                core.reparentTo(root)
+                core.hide()
+                subs.append(core)
 
-        elif g == GestureType.THREE_FINGERS:
-            ca = (0.85, 0.96, 1.0, 1.0)
-            cb = (0.38, 0.62, 1.0, 1.0)
-            funnel = make_cylinder_node("speech_funnel", 1.35, 4.4, 13.5, slices=24, capped=False)
-            apply_energy_flow_shader(funnel, ca, cb, alpha=0.82, additive=True)
-            funnel.reparentTo(root)
-            subs.append(funnel)
-            for k in range(8):
-                frac = k / 7.0
-                rad = 1.5 + frac * 4.2
-                rg = make_ring_disc_node(f"vortex_{k}", rad * 0.76, rad, 24)
-                apply_energy_flow_shader(rg, ca, cb, alpha=0.72, additive=True)
-                rg.setPos(0.0, 0.0, frac * 13.0)
-                rg.reparentTo(root)
-                subs.append(rg)
-
-        elif g == GestureType.SHAKA:
-            threshold = 0.74
-            for k in range(5):
-                star = make_sphere_node(f"missile_{k}", 0.58, 12, 16, color=(0.98, 0.58, 1.0, 0.96))
-                apply_plasma_orb_shader(star, (1.0, 0.92, 1.0, 1.0), (0.85, 0.22, 1.0, 0.95), intensity=2.0, turbulence=1.4, additive=True)
-                star.reparentTo(root)
-                subs.append(star)
+        elif g == GestureType.DUAL_HORNS:
+            # Yuji PIERCING BLOOD: blood compressed between pressed palms fired as a supersonic crimson line
+            threshold = 0.12
+            flat_dir = Vec3(target_pos.x - start_pos.x, target_pos.y - start_pos.y, 0.0)
+            if flat_dir.length() < 0.01:
+                flat_dir = Vec3(0, 1, 0)
+            flat_dir.normalize()
+            # Descend toward the target's chest height so the line reads clearly in perspective
+            far_end = start_pos + flat_dir * 110.0
+            far_end.z = target_pos.z + 0.6
+            core_b = self._oriented_beam(root, start_pos, far_end, 0.09 * ps, (1.0, 0.86, 0.86, 1.0))
+            sheath = self._oriented_beam(root, start_pos, far_end, 0.30 * ps, (0.95, 0.04, 0.12, 0.75))
+            for beam_np in (core_b, sheath):
+                beam_np.setLightOff(1)
+                beam_np.setFogOff(1)
+                beam_np.setDepthWrite(False)
+                beam_np.setTransparency(TransparencyAttrib.MAlpha)
+                beam_np.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
+            subs = [core_b, sheath]
 
         elif g == GestureType.OPEN_PALM:
             ring = make_ring_disc_node("ward_wave", 0.72, 1.05, 32, color=(0.35, 0.88, 1.0, 0.88))
@@ -1274,23 +1263,20 @@ class SpellVFXManager3D:
             ring.reparentTo(root)
             subs = [ring]
 
-        elif g in (GestureType.FIST, GestureType.DUAL_FIST):
+        elif g == GestureType.FIST:
             threshold = 0.42
-            count = 6 if g == GestureType.DUAL_FIST else 1
-            m_rad = (2.15 * ps) if count == 1 else 1.75
-            for k in range(count):
-                boulder = make_sphere_node(f"meteor_{k}", m_rad, 16, 20, color=(1.0, 0.52, 0.12, 0.98))
-                apply_plasma_orb_shader(boulder, (1.0, 0.92, 0.42, 1.0), (0.85, 0.18, 0.02, 0.98), intensity=2.0, turbulence=1.7)
-                boulder.reparentTo(root)
-                blast = make_sphere_node(f"m_blast_{k}", 1.1 * ps, 16, 20, color=(1.0, 0.65, 0.20, 0.68))
-                apply_plasma_orb_shader(blast, (1.0, 0.95, 0.65, 0.75), (1.0, 0.28, 0.04, 0.65), intensity=2.1, turbulence=2.0, additive=True)
-                blast.reparentTo(root)
-                blast.hide()
-                subs.extend([boulder, blast])
+            boulder = make_sphere_node("bf_orb", 2.15 * ps, 16, 20, color=(1.0, 0.52, 0.12, 0.98))
+            apply_plasma_orb_shader(boulder, (1.0, 0.92, 0.42, 1.0), (0.85, 0.18, 0.02, 0.98), intensity=2.0, turbulence=1.7)
+            boulder.reparentTo(root)
+            blast = make_sphere_node("bf_blast", 1.1 * ps, 16, 20, color=(1.0, 0.65, 0.20, 0.68))
+            apply_plasma_orb_shader(blast, (1.0, 0.95, 0.65, 0.75), (1.0, 0.28, 0.04, 0.65), intensity=2.1, turbulence=2.0, additive=True)
+            blast.reparentTo(root)
+            blast.hide()
+            subs.extend([boulder, blast])
 
-        elif g in (GestureType.HORNS, GestureType.DUAL_HORNS):
-            n_spires = 12 if g == GestureType.DUAL_HORNS else 7
-            span = 14.0 if g == GestureType.DUAL_HORNS else 6.5
+        elif g == GestureType.HORNS:
+            n_spires = 7
+            span = 6.5
             for k in range(n_spires):
                 ox = (k - (n_spires - 1) * 0.5) * (span / max(1, n_spires - 1)) * 2.0
                 oy = ((k % 3) - 1) * 2.4
@@ -1600,55 +1586,86 @@ class SpellVFXManager3D:
                 light_sources.append((cur_pos, (0.35, 0.85, 1.0, 1.0), 2.8 * ps * fade))
 
             elif g == GestureType.VULCAN_BLADE:
-                # 3 Boomerang crescent glaives slicing down the valley and curving wide
+                # Dismantle: three flat crescents shear down the avenue, fanning slightly apart
                 for idx, disc in enumerate(sp.sub_nodes):
                     spread = (idx - 1) * 4.2 * math.sin(p * math.pi)
-                    pos = sp.start_pos + (sp.target_pos + Vec3(spread, 16.0 * p, 2.0) - sp.start_pos) * min(1.0, p * 1.35)
+                    pos = sp.start_pos + (sp.target_pos + Vec3(spread, 16.0 * p, 2.0 + (idx - 1) * 1.2) - sp.start_pos) * min(1.0, p * 1.35)
                     disc.setPos(pos)
-                    disc.setH((time_sec * 720.0 + idx * 120.0) % 360.0)
-                    disc.setR((idx - 1) * 18.0)
+                    disc.setHpr((idx - 1) * 12.0, 0.0, (idx - 1) * 14.0)
                     disc.setShaderInput("u_alpha", float(1.0 if p < 0.78 else (1.0 - p) / 0.22))
+                    if self.rng.random() < 0.5:
+                        self.particles.emit_burst(pos, (1.0, 0.15, 0.25, 0.7), count=1, speed=1.5, start_scale=0.8, end_scale=0.2, life_range=(0.15, 0.3), upward_bias=0.0)
 
             elif g == GestureType.CLAW_THORN:
-                grow = min(1.0, p / 0.22) * (1.0 if p < 0.76 else (1.0 - p) / 0.24)
-                for spike in sp.sub_nodes:
-                    spike.setScale(1.0, 1.0, max(0.02, grow))
-                    spike.setShaderInput("u_alpha", float(0.92 * max(0.0, grow)))
+                # Cleave: a flurry of razor-straight cuts criss-crossing the target, then a crimson spray
+                if p < 0.62:
+                    center = sp.target_pos + Vec3(0, 0, 2.2)
+                    for _ in range(2):
+                        ang = self.rng.uniform(0.0, math.pi)
+                        half = Vec3(math.cos(ang) * 3.4, self.rng.uniform(-0.6, 0.6), math.sin(ang) * 3.4) * min(1.4, ps)
+                        off = Vec3(self.rng.uniform(-0.8, 0.8), 0.0, self.rng.uniform(-1.0, 1.0))
+                        frame_bolts.extend(
+                            self.electricity.generate_fractal_arc(
+                                center + off - half,
+                                center + off + half,
+                                generations=1,
+                                chaos=0.0,
+                                branch_prob=0.0,
+                                base_width=0.12,
+                                core_rgba=(1.0, 0.98, 0.98, 0.98),
+                                halo_rgba=(1.0, 0.06, 0.18, 0.92),
+                            )
+                        )
+                    if self.rng.random() < 0.6:
+                        self.particles.emit_burst(center, (0.85, 0.03, 0.10, 0.9), count=2, speed=6.0, start_scale=0.7, end_scale=0.2, life_range=(0.2, 0.45), upward_bias=1.0)
+                light_sources.append((sp.target_pos + Vec3(0, 0, 3.0), (1.0, 0.12, 0.2, 1.0), 2.4 * (1.0 - p)))
 
-            elif g == GestureType.VENOM_MIASMA:
-                fade = math.sin(p * math.pi)
-                for idx, cloud in enumerate(sp.sub_nodes):
-                    cloud.setScale(0.8 + p * 0.75)
-                    cloud.setZ(sp.target_pos.z + 1.8 + math.sin(time_sec * 3.2 + idx) * 0.45)
-                    cloud.setShaderInput("u_intensity", float(1.25 * fade))
-                light_sources.append((sp.target_pos + Vec3(0, 0, 3.0), (0.35, 1.0, 0.42, 1.0), 2.2 * fade))
+            elif g == GestureType.DUAL_FIST:
+                # Black Flash Barrage: each strike lands in turn — black core, crimson bloom, black lightning
+                hits = sp.extra_targets if sp.extra_targets else [sp.target_pos]
+                n = len(hits)
+                for k, core in enumerate(sp.sub_nodes):
+                    t0 = 0.08 + k * (0.70 / max(1, n))
+                    lt = (p - t0) / 0.22
+                    hit = hits[k] + Vec3(0, 0, 2.0)
+                    if 0.0 <= lt <= 1.0:
+                        if core.isHidden():
+                            core.show()
+                            self.particles.emit_burst(hit, (1.0, 0.06, 0.16, 0.95), count=int(16 * ps), speed=14.0, start_scale=1.6, end_scale=0.3, life_range=(0.2, 0.5))
+                        core.setPos(hit)
+                        core.setScale((0.8 + lt * 4.5) * min(1.4, ps))
+                        core.setShaderInput("u_intensity", float(1.8 * (1.0 - lt)))
+                        if lt < 0.6:
+                            for b_i in range(4):
+                                ang_b = self.rng.uniform(0.0, 2.0 * math.pi)
+                                end_bf = hit + Vec3(math.cos(ang_b) * 7.0, math.sin(ang_b) * 4.0, self.rng.uniform(-1.0, 7.0))
+                                frame_bolts.extend(
+                                    self.electricity.generate_fractal_arc(
+                                        hit, end_bf, generations=3, chaos=0.24, branch_prob=0.5, base_width=0.22,
+                                        core_rgba=(0.02, 0.0, 0.02, 0.98),
+                                        halo_rgba=(1.0, 0.05, 0.14, 0.96),
+                                    )
+                                )
+                        light_sources.append((hit + Vec3(0, 0, 1.5), (1.0, 0.08, 0.18, 1.0), 3.6 * (1.0 - lt)))
+                    elif lt > 1.0 and not core.isHidden():
+                        core.hide()
 
-            elif g == GestureType.THREE_FINGERS:
-                cur_y = sp.target_pos.y + p * 18.0
-                sp.root_np.setPos(sp.target_pos.x, cur_y, sp.target_pos.z)
-                fade = math.sin(min(1.0, p * 1.05) * math.pi) if p > 0.72 else 1.0
-                sp.sub_nodes[0].setH((time_sec * 340.0) % 360.0)
-                sp.sub_nodes[0].setShaderInput("u_alpha", float(0.82 * fade))
-                for idx, rg in enumerate(sp.sub_nodes[1:]):
-                    rg.setH((time_sec * 380.0 + idx * 32.0) % 360.0)
-                    rg.setX(math.sin(time_sec * 10.0 + idx * 0.6) * 0.7)
-                    rg.setShaderInput("u_alpha", float(0.72 * fade))
-                light_sources.append((Vec3(sp.target_pos.x, cur_y, sp.target_pos.z + 4.0), sp.color_rgba, 2.8))
-
-            elif g == GestureType.SHAKA:
-                targets = sp.extra_targets if sp.extra_targets else [
-                    sp.target_pos + Vec3((k - 2) * 2.5, 0, 1.5) for k in range(5)
-                ]
-                for k, star in enumerate(sp.sub_nodes):
-                    tgt = targets[k % len(targets)] + Vec3(0, 0, 1.8)
-                    lp = max(0.0, min(1.0, p * 1.25 - k * 0.05))
-                    mid = (sp.start_pos + tgt) * 0.5 + Vec3((-1 if k % 2 == 0 else 1) * (3.5 + k), 0, 5.5 + k)
-                    inv = 1.0 - lp
-                    pos = sp.start_pos * (inv * inv) + mid * (2 * inv * lp) + tgt * (lp * lp)
-                    star.setPos(pos)
-                    if self.rng.random() < 0.35:
-                        self.particles.emit_burst(pos, (0.95, 0.55, 1.0, 0.75), count=1, speed=2.0, start_scale=0.6, end_scale=1.4, life_range=(0.15, 0.3))
-                light_sources.append((sp.target_pos + Vec3(0, 0, 2.5), sp.color_rgba, 1.8))
+            elif g == GestureType.DUAL_HORNS:
+                # Piercing Blood: the line snaps out instantly, then thins and bleeds away
+                core_b, sheath = sp.sub_nodes[0], sp.sub_nodes[1]
+                thin = max(0.05, 1.0 - p)
+                pulse = 1.0 + 0.25 * math.sin(time_sec * 60.0)
+                sheath.setSx(thin * pulse)
+                sheath.setSy(thin * pulse)
+                core_b.setColorScale(1.0, 1.0, 1.0, thin)
+                sheath.setColorScale(1.0, 1.0, 1.0, thin)
+                if self.rng.random() < 0.8:
+                    flat = Vec3(sp.target_pos.x - sp.start_pos.x, sp.target_pos.y - sp.start_pos.y, 0.0)
+                    if flat.length() > 0.01:
+                        flat.normalize()
+                    along = sp.start_pos + flat * self.rng.uniform(4.0, 90.0)
+                    self.particles.emit_burst(along, (0.9, 0.04, 0.12, 0.8), count=1, speed=2.5, start_scale=0.6, end_scale=0.2, life_range=(0.2, 0.4), upward_bias=-1.0)
+                light_sources.append((sp.target_pos + Vec3(0, 0, 2.0), (1.0, 0.06, 0.12, 1.0), 2.6 * thin))
 
             elif g == GestureType.OPEN_PALM:
                 ring = sp.sub_nodes[0]
@@ -1706,30 +1723,7 @@ class SpellVFXManager3D:
                         )
                 light_sources.append((sp.target_pos + Vec3(0, 0, 4.0), (1.0, 0.08, 0.18, 1.0), 3.8 * ps * (1.0 - p * 0.5)))
 
-            elif g == GestureType.DUAL_FIST:
-                pairs = len(sp.sub_nodes) // 2
-                for k in range(pairs):
-                    boulder = sp.sub_nodes[k * 2]
-                    blast = sp.sub_nodes[k * 2 + 1]
-                    tgt = Vec3(-12.0 + k * 4.8, 28.0 + (k % 3) * 22.0, sp.target_pos.z)
-                    sky_start = tgt + Vec3(-9.0, 8.0, 36.0)
-                    if p < 0.42:
-                        ft = p / 0.42
-                        cur_p = sky_start + (tgt - sky_start) * ft
-                        boulder.setPos(cur_p)
-                        boulder.setHpr(time_sec * 220, time_sec * 180, 0)
-                    else:
-                        if not boulder.isHidden():
-                            boulder.hide()
-                            blast.show()
-                            self.particles.emit_burst(tgt + Vec3(0, 0, 1.0), (1.0, 0.62, 0.16, 0.95), count=int(24 * ps), speed=16.0 * ps, start_scale=1.8 * ps, end_scale=4.8 * ps)
-                        et = (p - 0.42) / 0.58
-                        blast.setPos(tgt + Vec3(0, 0, 0.5))
-                        blast.setScale((1.5 + et * 12.0) * ps)
-                        blast.setShaderInput("u_intensity", float(1.7 * (1.0 - et)))
-                light_sources.append((sp.target_pos + Vec3(0, 0, 4.0), sp.color_rgba, 3.8 * ps))
-
-            elif g in (GestureType.HORNS, GestureType.DUAL_HORNS):
+            elif g == GestureType.HORNS:
                 grow = min(1.0, p / 0.25) * (1.0 if p < 0.75 else (1.0 - p) / 0.25)
                 for spire in sp.sub_nodes:
                     spire.setScale(1.0, 1.0, max(0.02, grow))

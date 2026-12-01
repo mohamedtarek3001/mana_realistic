@@ -1,46 +1,51 @@
-# Arcane Hand Caster 3D HD — Panda3D GLSL Medieval Highland CV Spell Game
+# Jujutsu Kaisen: Six Eyes & Limitless 3D HD — Panda3D GLSL CV Sorcerer Emulator (`jujutsu-kaisen` Branch)
 
-A **1600x900 / 1080p HD OpenGL 3D First-Person Mage Duel** built with **Panda3D**, custom **GLSL 150 Shaders**, **GPU HDR Bloom**, **2048x2048 Real-Time Shadow Mapping**, and **2-Hand MediaPipe CV (`num_hands=2`)**.
-- **HD Procedural Textures, Shadows & Atmospheric Sky (`hd_shaders.py`, `panda_world.py`)**: Mipmapped 8x-anisotropic cobblestone/grass/bark/masonry textures, specular gold & leather materials, real directional sun shadows, GPU Bloom post-processing, and a GLSL Rayleigh/Mie sky shader with drifting volumetric clouds & solar corona.
-- **Authentic High-Voltage 3D Fractal Electricity (`electricity_vfx.py`)**: Real-time recursive midpoint-displacement 3D lightning trunks, forked tendrils, ground Lichtenberg spider-bursts, and spherical Tesla plasma cages rendered via a custom GLSL 150 ionized-core + cobalt/cyan/violet corona shader — re-arcing dynamically every single frame!
-- **Rich Combat Diversity (22 Unlimited Spells, 8 3D Monster Archetypes & Conductive Tesla Pylons)**: Battle **Infernal Imps, Storm Specters, Powder-Keg Goblin Bombers** (explosive chain-reactions!), **Dread Plate Knights** (conductive armor weak to electricity & glaives), **Glacier Wyverns**, **Void Beholders**, **Blight Liches** (summoners), and **Obsidian Golems**, while supercharging roadside **Copper Tesla Pylons** into live arcing lightning sentries!
-- **Multi-Tier Chargeable Attacks (`Tier I -> Tier II -> Tier III OVERCHARGE`)**: Hold poses like **Peace Sign (`[2]` — Giga-Volt Tempest)**, **Pinky Conduit (`[K]` — Tesla Ball Lightning)**, **Star-Pinch `👌` (`[E]` — Supernova Star)**, or **Dual Thumbs-Up (`[F]` — Solar Spirit Sun)** to swell live energy between your hands, then **release or flick** to unleash!
+A **1600x900 / 1080p HD OpenGL 3D First-Person Jujutsu Kaisen Sorcerer Emulator** built with **Panda3D**, custom **GLSL 150 Shaders**, **GPU HDR Bloom**, **2048x2048 Real-Time Shadow Mapping**, and **2-Hand MediaPipe CV (`num_hands=2`)**.
 
-## 22 Unlimited Spells (14 Single-Hand + 8 Two-Hand Fusions — Zero Mana Cost!)
+- **Satoru Gojo's Full Limitless & Six-Eyes Kit**:
+  - **Lapse: Blue (`[1]` — `L-Sign`)**: Spawns a roaring azure negative-space sphere that **gravitationally drags Cursed Spirits and debris inward** before imploding!
+  - **Reversal: Red (`[2]` — `Index Point`)**: Condenses a glowing crimson star directly on Gojo's **index fingertip**, then fires a Mach shockwave that blasts curses violently down Shibuya Avenue!
+  - **Hollow Technique: Purple (`[E]` — `Gojo 👌 Pinch-Flick` or `[B]` — `2-Hand Point [Red] + L-Sign/Palm [Blue]`)**: Watch **spinning Blue (left) and Red (right) orbs orbit and collide** between Gojo's bare hands into **Imaginary Mass: Hollow Purple**, carving a glowing violet erasure trench straight through terrain and curses!
+  - **Neutral Limitless: Infinity (`[3]` — `Open Palm`)**: Asymptotically divides space so incoming Cursed Spirits slow to a halt mid-air and take zero-damage knockback!
+  - **Domain Expansion: Unlimited Void (`[5]` 1-Hand Taishakuten Mudra / `[V]` Dual Mudra)**: Transforms the entire 3D Shibuya Curtain sky into Gojo's **cosmic black-hole event horizon & starfield** (`u_domain_void`) while paralyzing all Cursed Spirits in infinite sensory overload!
+- **Pitch-Black & Crimson 3D Fractal Black Flash (`electricity_vfx.py`)**: Custom GLSL 150 midpoint-displacement 3D spatial cracks with a **pitch-black core and blazing crimson-red corona** (`黒閃 — Kokusen`), alongside **Hollow Purple** violet lightning & **Kashimo's Mythical Beast Amber** bolts!
+- **Shibuya Cursed Veil (`帳 — Tobari`) & Jujutsu High 3D World (`panda_world.py`)**: Wet slate-asphalt Shibuya Avenue with yellow/white lane markings, vermilion **Torii Gate**, **5-story Jujutsu High Pagoda**, neon Shibuya high-rise towers, cherry-blossom **Sakura trees**, conductive **Cursed Veil Pylons**, and 8 Special-Grade / Disaster Cursed Spirit archetypes (**Jogo, Hanami, Dagon, Mahito, Finger Bearer, Eight-Handled Mahoraga**, etc.).
 
-Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Interactive Illustrated Spell Manual & Live Pose Trainer** (including the **CHARGEABLE** filter tab)!
+## 22 Unlimited Cursed Techniques (Six Eyes = Zero Cursed Energy Cost!)
 
-### Single-Hand Spells (`1`–`0`, `E, K, T, Y`)
-| Key | Hand Gesture | Finger Pattern | Spell (Hold to Charge ★) | Category |
+Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Jujutsu High Sorcerer Compendium & Live Mudra Trainer**!
+
+### Single-Hand Mudras & Techniques (`1`–`0`, `E, K, T, Y`)
+| Key | Hand Sign / Mudra | Finger Pattern | Technique (Hold to Charge ★) | Type |
 |---|---|---|---|---|
-| **`[1]` ★** | **Index Point** | Index up | **Fireball → Greater Pyroblast → Hellfire Sun** | `OFFENSE` |
-| **`[2]` ★** | **Peace Sign** | Index + Middle up | **Chain Lightning → Arc Overdrive → GIGA-VOLT TEMPEST** | `OFFENSE` |
-| **`[3]`** | **Open Palm** | All 5 fingers open | **Arcane Shield** | `DEFENSE` |
-| **`[4]` ★** | **Closed Fist** | All fingers curled | **Meteor Slam → Twin Bolide → Extinction Asteroid** | `AOE OFFENSE` |
-| **`[5]`** | **Rock / Horns** | Index + Pinky up | **Frost Nova** | `CROWD CONTROL` |
-| **`[6]`** | **Thumbs Up** | Only Thumb extended | **Nature's Blessing** | `SUPPORT` |
-| **`[7]` ★** | **Arcane Sign (ILY)** | Thumb + Index + Pinky | **Void Singularity → Event Horizon → Quasar Collapse** | `ULTIMATE` |
-| **`[8]` ★** | **Solar L-Sign** | Thumb + Index (`L`) | **Solar Lance → Sunburst Beam → Hyperion Obliterator** | `SOLAR BEAM` |
-| **`[9]`** | **Trident Three** | Index + Middle + Ring | **Cyclone Tempest** | `CROWD CONTROL` |
-| **`[0]`** | **Astral Shaka** | Thumb + Pinky out | **Arcane Missiles** | `OFFENSE` |
-| **`[E]` ★** | **Star-Pinch (`👌`)** | Pinch Thumb+Index; 3 Up | **Supernova Star** (*White Dwarf → Red Giant → SUPERNOVA STAR*) | `CHARGEABLE STAR` |
-| **`[K]` ★** | **Pinky Conduit** | Only Pinky up | **Tesla Ball Lightning** (*Spark Orb → Tesla Sphere → THUNDERHEAD CORE*) | `CHARGEABLE STAR` |
-| **`[T]`** | **Vulcan Split-V** | 4 Fingers Up + Mid/Ring Split | **Phantom Glaives** (*3 boomerang blades — pierces knight armor!*) | `OFFENSE` |
-| **`[Y]`** | **Twin Fang** | Middle + Ring up | **Crimson Bramble** (*Thorny root snare + vitality siphon!*) | `CROWD CONTROL` |
+| **`[1]` ★** | **Azure Open-L Sign** | Thumb + Index (`L`) | **Lapse: Blue → Maximum Output: Blue → AZURE SINGULARITY** | `LAPSE ATTRACTION` |
+| **`[2]` ★** | **Gojo Index Point** | Single Index Up | **Reversal: Red → Maximum Output: Red → CRIMSON REVERSAL STAR** | `LIMITLESS / OFFENSE` |
+| **`[E]` ★** | **Gojo Pinch-Flick (`👌`)** | Pinch Thumb+Index; 3 Up | **Hollow Purple → Imaginary Mass → 200% HOLLOW PURPLE** | `HOLLOW PURPLE` |
+| **`[3]`** | **Infinity Open Palm** | All 5 fingers open | **Limitless: Infinity** (*stops curses asymptotically!*) | `INFINITY BARRIER` |
+| **`[4]` ★** | **Cursed Fist** | Closed Fist | **Divergent Fist → Black Flash (`黒閃`) → ZONE BLACK FLASH** | `BLACK FLASH` |
+| **`[5]` ★** | **Taishakuten Mudra** | Index + Middle Up | **0.2s Void Flash → Sensory Overload → UNLIMITED VOID RIFT** | `CURSED STASIS` |
+| **`[6]`** | **Positive Core Sign** | Only Thumb extended | **Reverse Cursed Technique (RCT)** (*+32 HP & restores ground*) | `REVERSE CURSED` |
+| **`[7]` ★** | **Curse Seal (ILY)** | Thumb + Index + Pinky | **Maximum: Uzumaki** (*Geto / Kenjaku gravity vortex*) | `MAXIMUM TECHNIQUE` |
+| **`[8]`** | **Ice Seal (Horns)** | Index + Pinky up | **Frost Calm** (*Uraume flash-freeze spires*) | `CURSED STASIS` |
+| **`[9]`** | **Snake & Fangs (`3`)** | Index + Middle + Ring | **Cursed Speech: "Blast Away!"** (*Inumaki sonic shockwave*) | `CURSED STASIS` |
+| **`[0]`** | **Wing Shadow (Shaka)** | Thumb + Pinky out | **Ten Shadows: Nue** (*Megumi 5x purple lightning swoop*) | `LIMITLESS / OFFENSE` |
+| **`[K]` ★** | **Nyoi Conduit (Pinky)** | Only Pinky up | **Kashimo Lightning → Nyoi Discharge → MYTHICAL BEAST AMBER** | `HOLLOW PURPLE` |
+| **`[T]`** | **Shrine Split-V (`🖖`)** | 4 Fingers + Mid/Ring Split | **Sukuna: Dismantle (`解`)** (*3 spatial slashes — shreds armor!*) | `LIMITLESS / OFFENSE` |
+| **`[Y]`** | **Crimson Claw** | Middle + Ring up | **Piercing Blood Bind** (*Choso blood snare + HP siphon!*) | `CURSED STASIS` |
 
-### Two-Handed Archmage Fusion & Chargeable Spells (`Z, X, V, B, N, G, F, U`)
-| Key | Two-Hand Pose | Spell | Animated Cataclysm |
+### Two-Handed Convergences & Domain Expansions (`B, V, Z, F, G, X, N, U`)
+| Key | Two-Hand Mudra | Technique | Cursed Cataclysm |
 |---|---|---|---|
-| **`[Z]`** | **Both Hands: Open Palm** | **Tidal Tsunami** | Valley-wide foaming ocean wave + shield + douses fires |
-| **`[X]`** | **Both Hands: Closed Fist** | **Cataclysm Starfall** | 6 blazing meteors cratering hills & road |
-| **`[V]`** | **Both Hands: Peace Sign** | **Heaven's Judgment** | Sky-splitting fractal thunderbolts + energizes all Tesla Pylons |
-| **`[B]`** | **Point + Open Palm** | **Dragon Firestorm** | Colossal roaring fire-tornado column |
-| **`[N]`** | **Both Hands: Horns** | **Absolute Zero** | Diamond-dust blizzard + glacier monolith wall |
-| **`[G]` ★** | **Both Hands: Arcane Sign** | **Astral Hypernova** | Chargeable twin-beam convergence into a cosmic hypernova |
-| **`[F]` ★** | **Both Hands: Thumbs Up / L** | **Solar Spirit Sun** | Chargeable overhead Spirit Sun crashing down in golden bloom |
-| **`[U]`** | **Both Hands: Shaka / Pinky** | **Emerald Plague Storm** | Corrosive alchemical acid miasma clouds melting armor & poisoning foes |
+| **`[B]` ★** | **Point (`Red`) + L-Sign/Palm (`Blue`)** | **200% Hollow Purple** | Left hand forms **Blue**, Right hand forms **Red** — hold to collide both orbs into 200% Imaginary Mass! |
+| **`[V]`** | **Both Hands: Taishakuten (`Peace`)** | **Domain: Unlimited Void** | Unveils Gojo's cosmic event horizon across the sky & stuns all curses |
+| **`[Z]`** | **Both Hands: Open Palm** | **Domain: Malevolent Shrine** | Sukuna's relentless tempest of Cleave & Dismantle slashes across Shibuya |
+| **`[F]` ★** | **Both Hands: Thumbs Up / L** | **Divine Flame: Open (`Fuga`)** | Sukuna's chargeable thermobaric solar arrow & fire pillar |
+| **`[G]` ★** | **Both Hands: Curse Seal (`ILY`)** | **Unlimited Hollow Nuke** | Gojo's Shinjuku remote Red + Blue omnidirectional Purple detonation |
+| **`[X]`** | **Both Hands: Closed Fist** | **Maximum: Meteor** | Jogo's 6 blazing volcanic meteors cratering Shibuya Avenue |
+| **`[N]`** | **Both Hands: Horns** | **Maximum: Dead Calm** | Uraume's ward-wide supercooled blizzard & glacier wall |
+| **`[U]`** | **Both Hands: Shaka / Pinky** | **Death Painting: Rot** | Eso & Kechizu's corrosive crimson decay miasma |
 
-## Run the HD 3D Game
+## Run the HD 3D JJK Emulator
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
@@ -50,12 +55,24 @@ Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Interactive Illustr
 
 ### Controls
 - **`F11`** — Toggle Fullscreen HD.
-- **`M` / `TAB`** — Open/Close Illustrated Spell Manual & Live Pose Trainer.
-- **`1–0, E, K, T, Y, Z, X, V, B, N, G, F, U`** — Hold to charge / cast all 22 spells anytime alongside webcam.
-- **`C`** / **`H`** / **`R`** / **`ESC`** — Toggle Camera PiP / Toggle Spellbar / Restart / Quit.
+- **`M` / `TAB`** — Open/Close Jujutsu High Mudra Compendium & Live Pose Trainer.
+- **`1–0, E, K, T, Y, Z, X, V, B, N, G, F, U`** — Hold to charge / unleash all 22 Cursed Techniques anytime alongside webcam.
+- **`C`** / **`H`** / **`R`** / **`ESC`** — Toggle Camera PiP / Toggle Technique Bar / Restart / Quit.
 
 ## Run Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+## Android Flutter Edition (`flutter_spellcaster/` — 3D World / Live AR / Stereo VR)
+
+An Android-ready Flutter + Native MediaPipe 2-Hand CV (`com.google.mediapipe:tasks-vision`) + CameraX + Gyroscope mobile project is included in `flutter_spellcaster/`, featuring:
+- **Both Switchable Universes**: **Jujutsu Kaisen (Gojo Red/Blue/Purple, Infinity, Unlimited Void, Black Flash)** and **Medieval Arcane Highland** (22 unlimited techniques/spells each).
+- **3 Reality Modes**: **Simulated 3D World**, **Live Rear-Camera AR Pass-Through**, and **Stereoscopic Split-Screen VR Headset Mode** (with optional MR Camera Pass-Through & 360° Gyroscope head tracking).
+
+```powershell
+cd flutter_spellcaster
+flutter test
+flutter build apk --debug
 ```

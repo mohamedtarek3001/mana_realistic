@@ -293,29 +293,33 @@ class DeformableHighlandTerrain:
         rc = cls.road_center_x(world_y)
         dist_road = abs(world_x - rc)
 
-        if dist_road <= 4.15:
-            # Warm medieval sandstone & cobblestone road with subtle stone variation
-            cobble = 0.05 * math.sin(world_x * 2.7) * math.cos(world_y * 2.3)
-            rut = -0.05 if 1.3 < dist_road < 2.2 else 0.0
-            return (0.64 + cobble + rut, 0.56 + cobble + rut, 0.44 + cobble * 0.8 + rut, 1.0)
-        if dist_road <= 4.75:
-            # Sandstone curb / mossy roadside verge
-            return (0.72, 0.67, 0.54, 1.0)
+        if dist_road <= 4.25:
+            # Shibuya / Jujutsu Ward dark wet slate-asphalt avenue with painted center dashed line!
+            grain = 0.025 * math.sin(world_x * 3.1) * math.cos(world_y * 2.7)
+            center_dash = dist_road < 0.20 and (int(world_y * 0.35) % 2 == 0)
+            edge_line = 3.75 < dist_road < 3.98
+            if center_dash:
+                return (0.92, 0.78, 0.26, 1.0)
+            if edge_line:
+                return (0.78, 0.82, 0.90, 1.0)
+            return (0.20 + grain, 0.22 + grain, 0.28 + grain, 1.0)
+        if dist_road <= 4.85:
+            # Concrete sidewalk curb
+            return (0.50, 0.52, 0.58, 1.0)
 
-        # Vibrant sunlit emerald & golden-meadow highland grass + rocky high ridges
+        # Jujutsu High sanctuary cedar hills & twilight shrine grounds
         patch = 0.5 + 0.5 * math.sin(world_x * 0.17 + world_y * 0.11)
-        flower_tint = max(0.0, math.sin(world_x * 0.41) * math.cos(world_y * 0.37))
+        sakura_tint = max(0.0, math.sin(world_x * 0.41) * math.cos(world_y * 0.37))
         if h > 13.0:
-            # Highland granite & heather crest
             rock_t = min(1.0, (h - 13.0) / 5.5)
-            r = 0.28 * (1 - rock_t) + 0.52 * rock_t
-            g = 0.64 * (1 - rock_t) + 0.50 * rock_t
-            b = 0.22 * (1 - rock_t) + 0.54 * rock_t
+            r = 0.16 * (1 - rock_t) + 0.34 * rock_t
+            g = 0.38 * (1 - rock_t) + 0.34 * rock_t
+            b = 0.26 * (1 - rock_t) + 0.44 * rock_t
             return (r, g, b, 1.0)
 
-        r = 0.22 + 0.14 * patch + 0.10 * flower_tint
-        g = 0.58 + 0.18 * patch + 0.04 * flower_tint
-        b = 0.18 + 0.06 * patch
+        r = 0.12 + 0.09 * patch + 0.08 * sakura_tint
+        g = 0.34 + 0.14 * patch + 0.02 * sakura_tint
+        b = 0.22 + 0.08 * patch + 0.06 * sakura_tint
         return (r, g, b, 1.0)
 
     def _grid_x(self, ix: int) -> float:

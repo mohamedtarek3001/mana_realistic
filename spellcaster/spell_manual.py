@@ -209,7 +209,7 @@ class SpellManualUI:
         pygame.draw.line(screen, (186, 148, 72), (spine_x, by + 58), (spine_x, by + bh - 18), 3)
 
         # Header & Category Filter Tabs
-        title = self.font_lg.render("ARCHMAGE SPELL MANUAL & LIVE POSE TRAINER", True, (255, 226, 128))
+        title = self.font_lg.render("JUJUTSU SORCERER CURSED TECHNIQUE MANUAL & POSE TRAINER", True, (135, 228, 255))
         screen.blit(title, (bx + 24, by + 16))
 
         self._close_rect = pygame.Rect(bx + bw - 122, by + 16, 102, 34)

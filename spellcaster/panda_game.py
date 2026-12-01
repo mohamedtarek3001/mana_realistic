@@ -41,24 +41,24 @@ from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellSpec
 
 
 PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
-    "1": GestureType.POINT,
-    "2": GestureType.PEACE,
+    "1": GestureType.L_SIGN,
+    "2": GestureType.POINT,
     "3": GestureType.OPEN_PALM,
     "4": GestureType.FIST,
-    "5": GestureType.HORNS,
+    "5": GestureType.PEACE,
     "6": GestureType.THUMBS_UP,
     "7": GestureType.SPIDER,
-    "8": GestureType.L_SIGN,
+    "8": GestureType.HORNS,
     "9": GestureType.THREE_FINGERS,
     "0": GestureType.SHAKA,
     "e": GestureType.STAR_PINCH,
     "k": GestureType.PINKY_SPARK,
     "t": GestureType.VULCAN_BLADE,
     "y": GestureType.CLAW_THORN,
+    "b": GestureType.FIRESTORM_FUSION,
+    "v": GestureType.DUAL_PEACE,
     "z": GestureType.DUAL_PALM,
     "x": GestureType.DUAL_FIST,
-    "v": GestureType.DUAL_PEACE,
-    "b": GestureType.FIRESTORM_FUSION,
     "n": GestureType.DUAL_HORNS,
     "g": GestureType.DUAL_SPIDER,
     "f": GestureType.SOLAR_SPIRIT,
@@ -105,7 +105,7 @@ class Panda3DMageDuelApp:
             loadPrcFileData(
                 "",
                 f"win-size {width} {height}\n"
-                "window-title Arcane Hand Caster 3D HD - Medieval Highland Edition\n"
+                "window-title Jujutsu Kaisen 3D HD - Six Eyes & Limitless Sorcerer Emulator\n"
                 "framebuffer-multisample 1\n"
                 "multisamples 8\n"
                 "sync-video true\n"
@@ -117,7 +117,7 @@ class Panda3DMageDuelApp:
 
         self.base = ShowBase()
         self.base.disableMouse()
-        self.base.setBackgroundColor(0.28, 0.62, 0.94, 1.0)
+        self.base.setBackgroundColor(0.06, 0.06, 0.16, 1.0)
         self.base.camLens.setFov(68.0)
         self.base.camLens.setNearFar(0.30, 360.0)
         self.base.camera.setPos(0.0, 0.0, 4.4)
@@ -283,6 +283,7 @@ class Panda3DMageDuelApp:
         self.game_over: bool = False
 
         self.shield_timer: float = 0.0
+        self.domain_void_timer: float = 0.0
         self.hurt_flash: float = 0.0
         self.screen_shake: float = 0.0
         self.cast_recoil: float = 0.0
@@ -311,8 +312,8 @@ class Panda3DMageDuelApp:
 
         self.spawn_timer: float = 0.5
         self.barrel_respawn_timer: float = 11.0
-        self.banner_text: str = "3D HIGHLAND REALM - 1 OR 2 HANDS UNLIMITED MAGIC!"
-        self.banner_color: RGB = (255, 232, 125)
+        self.banner_text: str = "SHIBUYA CURSED VEIL - GOJO SIX EYES & UNLIMITED CURSED ENERGY!"
+        self.banner_color: RGB = (120, 225, 255)
         self.banner_timer: float = 3.2
 
     def get_charge_ratio(self, gesture: GestureType) -> float:
@@ -454,6 +455,9 @@ class Panda3DMageDuelApp:
             return None
 
         self.shield_timer = max(0.0, self.shield_timer - dt)
+        self.domain_void_timer = max(0.0, self.domain_void_timer - dt)
+        void_blend = min(1.0, self.domain_void_timer * 1.4)
+        self.world.sky_np.setShaderInput("u_domain_void", float(void_blend))
         for g in self.cooldowns:
             self.cooldowns[g] = max(0.0, self.cooldowns[g] - dt)
 
@@ -653,56 +657,97 @@ class Panda3DMageDuelApp:
 
         g = spell.gesture
         if g == GestureType.POINT:
-            def impact_fb(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
-                self.screen_shake = max(self.screen_shake, 8.0 * ps)
-                self._apply_3d_environmental_effect(GestureType.POINT, tp.x, tp.y, radius=7.5 * ps, depth_mult=ps)
-                self._damage_monsters_in_radius(tp.x, tp.y, 8.5 * ps, d, spell_rgb)
+            # Gojo Cursed Technique Reversal: RED (Aka) — Crimson Star Detonation & Violent Repulsion Knockback!
+            def impact_red(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 12.0 * ps)
+                self._apply_3d_environmental_effect(GestureType.POINT, tp.x, tp.y, radius=9.5 * ps, depth_mult=ps)
+                for m in list(self.monsters):
+                    if math.hypot(m.x - tp.x, m.y - tp.y) <= 12.5 * ps:
+                        m.y = min(116.0, m.y + 22.0 * ps)
+                        self._damage_monster_3d(m, d, (255, 55, 75), element_tag="fire")
+                self.popups.append(HudPopup("REVERSAL: RED!", 0.5, 0.36, (255, 65, 85), large=True))
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.72, power_scale=power_scale, on_impact=impact_fb)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.68, power_scale=power_scale, on_impact=impact_red)
 
-        elif g in (GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
-            def impact_supernova_star(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
-                self.screen_shake = max(self.screen_shake, 22.0 * min(1.8, ps))
-                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=13.5 * min(1.7, ps), depth_mult=1.25 * ps)
-                self._damage_monsters_in_radius(tp.x, tp.y, 18.5 * ps, d, (255, 230, 120))
-                self.popups.append(HudPopup(f"{disp_name} DETONATION!", 0.5, 0.34, (255, 240, 145), large=True))
+        elif g in (GestureType.STAR_PINCH, GestureType.FIRESTORM_FUSION):
+            # Gojo HOLLOW TECHNIQUE: PURPLE & 200% HOLLOW PURPLE — Imaginary Mass Sphere erasing avenue & curses!
+            def impact_purple_launch(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 24.0 * min(1.8, ps))
+                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=13.0 * min(1.6, ps), depth_mult=1.35 * ps)
+                for m in list(self.monsters):
+                    if abs(m.x - tp.x) <= 9.5 * ps:
+                        self._damage_monster_3d(m, d, (220, 85, 255), element_tag="purple")
+                self.popups.append(HudPopup(f"{disp_name} — IMAGINARY MASS!", 0.5, 0.32, (230, 110, 255), large=True))
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.28, power_scale=power_scale, on_impact=impact_supernova_star)
+            entry_p = self.vfx.spawn_spell_3d(
+                spell,
+                self.staff_crystal_world,
+                tgt,
+                duration=1.38,
+                power_scale=power_scale,
+                on_impact=impact_purple_launch,
+            )
+            entry_p.current_pos = Vec3(self.staff_crystal_world)
+
+        elif g == GestureType.SOLAR_SPIRIT:
+            # Sukuna DIVINE FLAME: OPEN (FUGA) — Thermobaric Fire Pillar!
+            def impact_fuga(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 24.0 * min(1.8, ps))
+                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=15.0 * min(1.7, ps), depth_mult=1.25 * ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 19.5 * ps, d, (255, 220, 95), element_tag="solar")
+                self.popups.append(HudPopup("DIVINE FLAME: OPEN (FUGA)!", 0.5, 0.34, (255, 225, 110), large=True))
+
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.28, power_scale=power_scale, on_impact=impact_fuga)
 
         elif g == GestureType.L_SIGN:
-            self.screen_shake = max(self.screen_shake, 7.5 * power_scale)
-            for sample_y in (28.0, 56.0, 86.0):
-                self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, sample_y, radius=5.5 * power_scale)
+            # Gojo Cursed Technique Lapse: BLUE (Ao) — Persistent Azure Implosion Sphere dragging curses inward!
+            def impact_blue_collapse(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 14.0 * min(1.6, ps))
+                self._apply_3d_environmental_effect(GestureType.SPIDER, tp.x, tp.y, radius=11.0 * min(1.5, ps), depth_mult=0.95 * ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 14.5 * ps, d * 0.85, (65, 190, 255), element_tag="storm")
+                self.popups.append(HudPopup("LAPSE: BLUE IMPLOSION!", 0.5, 0.36, (80, 200, 255), large=True))
+
+            entry_b = self.vfx.spawn_spell_3d(
+                spell,
+                self.staff_crystal_world,
+                tgt,
+                duration=1.95,
+                power_scale=power_scale,
+                on_impact=impact_blue_collapse,
+            )
+            entry_b.current_pos = tgt + Vec3(0, 0, 2.8)
+            # Immediate initial magnetic yank on nearby curses
             for m in list(self.monsters):
-                if abs(m.x - tgt.x) <= 5.4 * power_scale:
-                    self._damage_monster_3d(m, eff_dmg, spell_rgb)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.58, power_scale=power_scale)
+                if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 24.0 * power_scale:
+                    self._damage_monster_3d(m, eff_dmg * 0.45, (65, 190, 255), element_tag="storm")
 
         elif g == GestureType.PEACE:
+            # Gojo Taishakuten Mudra: UNLIMITED VOID SIGN — Information Overload Stasis + Cosmic Void Bolts!
+            self.domain_void_timer = max(self.domain_void_timer, 1.4 * power_scale)
             max_chain = 4 + (tier - 1) * 2
-            arc_range = 24.0 + (power_scale - 1.0) * 10.0
+            arc_range = 26.0 + (power_scale - 1.0) * 10.0
             ranked = sorted(self.monsters, key=lambda m: math.hypot(m.x - tgt.x, m.y - tgt.y))
             chain = [m for m in ranked if math.hypot(m.x - tgt.x, m.y - tgt.y) <= arc_range][:max_chain]
             pts = [Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y) + 2.0) for m in chain]
 
-            # Conductive Tesla Pylons also chain & supercharge when struck by Chain Lightning!
             for p_obj in self.world.props:
                 if p_obj.kind == "tesla_pylon" and not p_obj.destroyed and math.hypot(p_obj.x - tgt.x, p_obj.y - tgt.y) <= arc_range:
                     p_obj.electrified_timer = max(p_obj.electrified_timer, 7.5 * power_scale)
                     pz = self.world.terrain.get_height_at(p_obj.x, p_obj.y) + 5.1
                     pts.append(Vec3(p_obj.x, p_obj.y, pz))
-                    self.popups.append(HudPopup("TESLA PYLON SUPERCHARGED!", 0.5, 0.36, (95, 240, 255), large=True))
+                    self.popups.append(HudPopup("CURSED VEIL PYLON OVERCHARGED!", 0.5, 0.36, (140, 235, 255), large=True))
 
-            self.screen_shake = max(self.screen_shake, 6.5 * power_scale)
+            self.screen_shake = max(self.screen_shake, 7.5 * power_scale)
             self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, tgt.y, radius=8.5 * power_scale, depth_mult=power_scale)
             for i, m in enumerate(chain):
-                m.shocked_timer = max(m.shocked_timer, 2.4 * power_scale)
+                m.rooted_timer = max(m.rooted_timer, 2.8 * power_scale)
+                m.shocked_timer = max(m.shocked_timer, 2.6 * power_scale)
                 self._damage_monster_3d(m, eff_dmg * max(0.45, 1.0 - i * 0.10), spell_rgb, element_tag="storm")
             self.vfx.spawn_spell_3d(
                 spell,
                 self.staff_crystal_world,
                 tgt + Vec3(0, 0, 1.8),
-                duration=0.46 + 0.12 * (tier - 1),
+                duration=0.48 + 0.12 * (tier - 1),
                 power_scale=power_scale,
                 extra_targets=pts,
             )
@@ -768,21 +813,23 @@ class Panda3DMageDuelApp:
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.62, on_impact=impact_missiles, extra_targets=pts)
 
         elif g == GestureType.OPEN_PALM:
-            self.shield_timer = 3.5
+            self.shield_timer = 4.0
             for m in list(self.monsters):
                 if m.y < 42.0:
                     m.y = min(112.0, m.y + 18.0)
                     self._damage_monster_3d(m, eff_dmg, spell_rgb)
-            self.popups.append(HudPopup("3D AEGIS WARD ACTIVE!", 0.5, 0.58, spell_rgb, large=True))
+            self.popups.append(HudPopup("NEUTRAL LIMITLESS: INFINITY ACTIVE!", 0.5, 0.58, (145, 240, 255), large=True))
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.65)
 
         elif g == GestureType.FIST:
-            def impact_meteor(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
-                self.screen_shake = max(self.screen_shake, 18.0 * min(1.7, ps))
-                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=11.5 * min(1.6, ps), depth_mult=ps)
-                self._damage_monsters_in_radius(tp.x, tp.y, 12.5 * ps, d, spell_rgb)
+            # BLACK FLASH (Kokusen): Crimson-Black Spatial Distortion Impact!
+            def impact_black_flash(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 22.0 * min(1.8, ps))
+                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=12.5 * min(1.6, ps), depth_mult=1.2 * ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 14.0 * ps, d, (255, 35, 65), element_tag="glaive")
+                self.popups.append(HudPopup("KOKUSEN — BLACK FLASH!!", 0.5, 0.34, (255, 45, 75), large=True))
 
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.92, power_scale=power_scale, on_impact=impact_meteor)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.92, power_scale=power_scale, on_impact=impact_black_flash)
 
         elif g == GestureType.HORNS:
             self._apply_3d_environmental_effect(GestureType.HORNS, tgt.x, tgt.y, radius=12.5)
@@ -793,9 +840,9 @@ class Panda3DMageDuelApp:
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.85)
 
         elif g == GestureType.THUMBS_UP:
-            self.hp = min(self.max_hp, self.hp + 30.0)
+            self.hp = min(self.max_hp, self.hp + 32.0)
             self._apply_3d_environmental_effect(GestureType.THUMBS_UP, tgt.x, tgt.y, radius=24.0)
-            self.popups.append(HudPopup("+30 HP & 3D TERRAIN REGROWTH!", 0.5, 0.54, spell_rgb, large=True))
+            self.popups.append(HudPopup("+32 HP — REVERSE CURSED TECHNIQUE!", 0.5, 0.54, (165, 255, 185), large=True))
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.90)
 
         elif g == GestureType.SPIDER:
@@ -807,15 +854,14 @@ class Panda3DMageDuelApp:
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=2.05, power_scale=power_scale, on_impact=impact_void)
 
         elif g == GestureType.DUAL_PALM:
+            # Domain Expansion: MALEVOLENT SHRINE (Sukuna)
             self.shield_timer = max(self.shield_timer, 4.2)
-            self.screen_shake = max(self.screen_shake, 12.0)
-            for p_obj in self.world.props:
-                p_obj.burn_timer = 0.0
-                p_obj.sway_kick = 1.0
+            self.screen_shake = max(self.screen_shake, 18.0)
             for m in list(self.monsters):
-                m.y = min(114.0, m.y + 28.0)
-                self._damage_monster_3d(m, eff_dmg, spell_rgb)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, Vec3(0, 20, 0), duration=0.95)
+                m.y = min(114.0, m.y + 18.0)
+                self._damage_monster_3d(m, eff_dmg, (255, 45, 65), element_tag="glaive")
+            self.popups.append(HudPopup("DOMAIN EXPANSION: MALEVOLENT SHRINE!", 0.5, 0.34, (255, 55, 75), large=True))
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, Vec3(0, 20, 0), duration=0.98)
 
         elif g == GestureType.DUAL_FIST:
             def impact_starfall(d: float = eff_dmg) -> None:
@@ -823,12 +869,14 @@ class Panda3DMageDuelApp:
                 for sx, sy in ((-9.0, 34.0), (0.0, 52.0), (9.0, 70.0)):
                     self._apply_3d_environmental_effect(GestureType.FIST, sx, sy, radius=12.0)
                 for m in list(self.monsters):
-                    self._damage_monster_3d(m, d, spell_rgb)
+                    self._damage_monster_3d(m, d, spell_rgb, element_tag="fire")
 
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.05, on_impact=impact_starfall)
 
         elif g == GestureType.DUAL_PEACE:
-            self.screen_shake = max(self.screen_shake, 16.0)
+            # Domain Expansion: UNLIMITED VOID (Gojo) — Cosmic Event Horizon & Total Sensory Stasis!
+            self.domain_void_timer = max(self.domain_void_timer, 4.2)
+            self.screen_shake = max(self.screen_shake, 18.0)
             pts = [Vec3(m.x, m.y, self.world.terrain.get_height_at(m.x, m.y)) for m in self.monsters[:6]]
             for p_obj in self.world.props:
                 if p_obj.kind == "tesla_pylon" and not p_obj.destroyed:
@@ -839,15 +887,11 @@ class Panda3DMageDuelApp:
             for pt in pts[:6]:
                 self._apply_3d_environmental_effect(GestureType.PEACE, pt.x, pt.y, radius=7.5)
             for m in list(self.monsters):
-                m.shocked_timer = max(m.shocked_timer, 3.4)
+                m.rooted_timer = max(m.rooted_timer, 5.2)
+                m.shocked_timer = max(m.shocked_timer, 4.5)
                 self._damage_monster_3d(m, eff_dmg, spell_rgb, element_tag="storm")
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.68, extra_targets=pts)
-
-        elif g == GestureType.FIRESTORM_FUSION:
-            self.screen_shake = max(self.screen_shake, 16.0)
-            self._apply_3d_environmental_effect(GestureType.FIST, tgt.x, tgt.y, radius=15.0)
-            self._damage_monsters_in_radius(tgt.x, tgt.y, 18.5, eff_dmg, spell_rgb)
-            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.98)
+            self.popups.append(HudPopup("DOMAIN EXPANSION: UNLIMITED VOID!", 0.5, 0.32, (160, 235, 255), large=True))
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.78, extra_targets=pts)
 
         elif g == GestureType.DUAL_HORNS:
             self.screen_shake = max(self.screen_shake, 14.0)
@@ -886,7 +930,7 @@ class Panda3DMageDuelApp:
         bolts: List[BoltPath3D] = []
         elec = self.vfx.electricity
 
-        # 1. Live 3D hand/staff high-voltage crackle when holding/charging an electric gesture!
+        # 1. Live 3D hand Cursed Lightning / Black Flash / Hollow Purple crackle when holding pose!
         if active_gesture in (GestureType.PEACE, GestureType.PINKY_SPARK, GestureType.DUAL_PEACE):
             arc_r = 0.55 + charge_ratio * 1.15
             bolts.extend(
@@ -898,19 +942,59 @@ class Panda3DMageDuelApp:
                     halo_rgba=(0.24, 0.80, 1.0, 0.82),
                 )
             )
+        elif active_gesture == GestureType.FIST and charge_ratio > 0.12:
+            bolts.extend(
+                elec.generate_spherical_cage_arcs(
+                    self.staff_crystal_world,
+                    radius=0.55 + charge_ratio * 1.10,
+                    arc_count=4 + int(charge_ratio * 5),
+                    core_rgba=(0.02, 0.0, 0.02, 0.96),
+                    halo_rgba=(1.0, 0.05, 0.14, 0.94),
+                )
+            )
+        elif active_gesture in (GestureType.STAR_PINCH, GestureType.FIRESTORM_FUSION) and charge_ratio > 0.25:
+            bolts.extend(
+                elec.generate_spherical_cage_arcs(
+                    self.staff_crystal_world,
+                    radius=0.65 + charge_ratio * 1.25,
+                    arc_count=4 + int(charge_ratio * 6),
+                    core_rgba=(1.0, 0.95, 1.0, 0.94),
+                    halo_rgba=(0.76, 0.12, 1.0, 0.90),
+                )
+            )
 
-        # 2. Active Void Singularity pull & drifting Tesla Ball-Lightning tendrils
+        # 2. Active Lapse: Blue attraction, Maximum Uzumaki pull, Hollow Purple trench erasure & Kashimo Lightning!
         for sp in self.vfx.active:
-            if sp.gesture == GestureType.SPIDER and sp.elapsed < sp.duration * 0.85:
+            if sp.gesture in (GestureType.SPIDER, GestureType.L_SIGN) and sp.elapsed < sp.duration * 0.85:
+                pull_r = (26.0 if sp.gesture == GestureType.L_SIGN else 22.0) * sp.power_scale
+                pull_spd = (2.85 if sp.gesture == GestureType.L_SIGN else 1.85) * sp.power_scale
                 for m in list(self.monsters):
                     dx, dy = sp.target_pos.x - m.x, sp.target_pos.y - m.y
-                    if math.hypot(dx, dy) <= 22.0:
-                        m.x += dx * dt * 1.8
-                        m.y += dy * dt * 1.8
+                    if math.hypot(dx, dy) <= pull_r:
+                        m.x += dx * dt * pull_spd
+                        m.y += dy * dt * pull_spd
                         m.strafe_offset = m.x - self.world.terrain.road_center_x(m.y)
-                        m.hp -= 28.0 * dt
+                        m.hp -= (36.0 if sp.gesture == GestureType.L_SIGN else 28.0) * sp.power_scale * dt
                         if m.hp <= 0.0:
-                            self._damage_monster_3d(m, 1.0, (235, 95, 255))
+                            c_pop = (75, 195, 255) if sp.gesture == GestureType.L_SIGN else (235, 95, 255)
+                            self._damage_monster_3d(m, 1.0, c_pop, element_tag="storm")
+
+            elif sp.gesture in (GestureType.STAR_PINCH, GestureType.FIRESTORM_FUSION):
+                # Hollow Purple continuously carves an Imaginary-Mass trench & disintegrates curses in its path!
+                hp_pos = sp.current_pos
+                erase_r = (6.8 if sp.gesture == GestureType.STAR_PINCH else 8.8) * min(1.5, sp.power_scale)
+                if 8.0 <= hp_pos.y <= 116.0 and self.rng.random() < 0.65:
+                    self.world.terrain.apply_spell_impact(
+                        hp_pos.x,
+                        hp_pos.y,
+                        erase_r * 0.82,
+                        crater_depth=0.95 * min(1.5, sp.power_scale),
+                        inner_color=(0.48, 0.08, 0.72, 1.0),
+                        rim_color=(0.10, 0.04, 0.18, 1.0),
+                    )
+                for m in list(self.monsters):
+                    if math.hypot(m.x - hp_pos.x, m.y - hp_pos.y) <= erase_r + 2.5:
+                        self._damage_monster_3d(m, 220.0 * sp.power_scale * dt, (225, 95, 255), element_tag="purple")
 
             elif sp.gesture == GestureType.PINKY_SPARK:
                 orb_p = sp.current_pos
@@ -1131,19 +1215,22 @@ class Panda3DMageDuelApp:
         if monster not in self.monsters or amount <= 0:
             return
 
-        # Elemental & Tactical Combat Synergies across the 8 Diverse Monster Archetypes!
+        # Elemental & Tactical Combat Synergies across the 8 Cursed Spirit Archetypes!
         elem_mult = 1.0
         elem_note = ""
-        if monster.kind in ("dark_knight", "golem"):
+        if element_tag == "purple":
+            elem_mult = 1.55
+            elem_note = " ERASED!"
+        elif monster.kind in ("dark_knight", "golem"):
             if element_tag in ("storm", "glaive", "venom"):
                 elem_mult = 1.45
-                elem_note = " ARMOR BREAK!" if element_tag != "storm" else " CONDUCTIVE!"
+                elem_note = " CLEAVED!" if element_tag != "storm" else " CONDUCTIVE!"
             elif element_tag == "fire":
                 elem_mult = 0.85
         elif monster.kind == "frost_wyvern":
             if element_tag in ("fire", "solar", "storm"):
                 elem_mult = 1.45
-                elem_note = " THAW CRIT!"
+                elem_note = " EXORCISED!"
         elif monster.kind in ("necromancer", "specter") and element_tag in ("solar", "storm"):
             elem_mult = 1.35
 
@@ -1197,16 +1284,16 @@ class Panda3DMageDuelApp:
             return
         self.spawn_timer = max(0.80, 2.35 - self.wave * 0.13)
 
-        # 8 Distinct 3D Monster Archetypes with diverse speeds, silhouettes & elemental counters!
+        # 8 Jujutsu Kaisen Cursed Spirit Archetypes!
         roster = [
-            ("imp", "Infernal Imp", 42.0, 11.6, 11.0, 100),
-            ("goblin_bomber", "Powder-Keg Bomber", 34.0, 14.8, 22.0, 135),
-            ("specter", "Storm Specter", 38.0, 13.0, 10.0, 120),
-            ("dark_knight", "Dread Plate Knight", 88.0, 8.8, 16.0, 175),
-            ("frost_wyvern", "Glacier Wyvern", 76.0, 11.2, 15.0, 185),
-            ("beholder", "Void Beholder", 72.0, 9.6, 15.0, 165),
-            ("necromancer", "Blight Lich", 68.0, 7.6, 14.0, 195),
-            ("golem", "Obsidian Golem", 104.0, 7.5, 19.0, 210),
+            ("imp", "Grade-3 Fly Head", 42.0, 11.6, 11.0, 100),
+            ("goblin_bomber", "Transfigured Soul", 34.0, 14.8, 22.0, 135),
+            ("specter", "Cursed Womb Spirit", 38.0, 13.0, 10.0, 120),
+            ("dark_knight", "Disaster Curse: Hanami", 88.0, 8.8, 16.0, 175),
+            ("frost_wyvern", "Dagon Tide Shikigami", 76.0, 11.2, 15.0, 185),
+            ("beholder", "Disaster Curse: Jogo", 72.0, 9.6, 15.0, 165),
+            ("necromancer", "Kenjaku Curse Master", 68.0, 7.6, 14.0, 195),
+            ("golem", "Special Grade Finger Bearer", 104.0, 7.5, 19.0, 210),
         ]
         max_i = min(len(roster) - 1, 3 + self.wave)
         kind, name, hp, spd, dmg, pts = roster[self.rng.randint(0, max_i)]
@@ -1255,11 +1342,13 @@ class Panda3DMageDuelApp:
                         )
                     )
 
-            struck = m.update(dt, self.time_sec, self.world.terrain)
+            # Asymptotic Neutral Limitless: Infinity slows curses to a crawl as they approach Gojo!
+            eff_dt = dt * (0.12 if (self.shield_timer > 0.0 and m.y < 18.0) else 1.0)
+            struck = m.update(eff_dt, self.time_sec, self.world.terrain)
             if struck:
                 if self.shield_timer > 0.0:
-                    m.y = min(112.0, m.y + 22.0)
-                    self.popups.append(HudPopup("WARD BLOCKED!", 0.5, 0.45, (110, 230, 255), large=True))
+                    m.y = min(112.0, m.y + 18.0)
+                    self.popups.append(HudPopup("STOPPED BY INFINITY!", 0.5, 0.45, (120, 235, 255), large=True))
                 else:
                     self.hp = max(0.0, self.hp - m.attack_damage)
                     self.hurt_flash = 0.65
@@ -1327,26 +1416,26 @@ class Panda3DMageDuelApp:
             surf.blit(shd, (px + 2, py + 2))
             surf.blit(lbl, (px, py))
 
-        # 4. Top-Left Medieval Archmage Panel (Vitality, Unlimited Arcana, [M] Spell Manual Button)
-        pygame.draw.rect(surf, (26, 19, 14, 218), (16, 14, 444, 112), border_radius=12)
-        pygame.draw.rect(surf, (218, 182, 92, 240), (16, 14, 444, 112), 2, border_radius=12)
+        # 4. Top-Left Six-Eyes Sorcerer Panel (Vitality, Unlimited Cursed Energy, [M] JJK Technique Manual)
+        pygame.draw.rect(surf, (12, 14, 28, 224), (16, 14, 456, 112), border_radius=12)
+        pygame.draw.rect(surf, (95, 205, 255, 240), (16, 14, 456, 112), 2, border_radius=12)
 
-        pygame.draw.rect(surf, (48, 24, 28, 245), (30, 26, 224, 22), border_radius=6)
+        pygame.draw.rect(surf, (38, 18, 28, 245), (30, 26, 224, 22), border_radius=6)
         hp_w = int(224 * (self.hp / self.max_hp))
         if hp_w > 0:
-            pygame.draw.rect(surf, (230, 58, 72, 255), (30, 26, hp_w, 22), border_radius=6)
-        surf.blit(self.font_xs.render(f"VITALITY {int(round(self.hp))}/{int(self.max_hp)}", True, (255, 245, 245)), (38, 28))
+            pygame.draw.rect(surf, (235, 48, 78, 255), (30, 26, hp_w, 22), border_radius=6)
+        surf.blit(self.font_xs.render(f"SORCERER HP {int(round(self.hp))}/{int(self.max_hp)}", True, (255, 245, 245)), (38, 28))
 
-        pygame.draw.rect(surf, (96, 68, 30, 245), self.manual_btn_rect, border_radius=6)
-        pygame.draw.rect(surf, (245, 205, 95, 255), self.manual_btn_rect, 2, border_radius=6)
-        surf.blit(self.font_xs.render("[M / TAB] SPELL MANUAL (22)", True, (255, 242, 185)), (40, 58))
+        pygame.draw.rect(surf, (24, 52, 92, 245), self.manual_btn_rect, border_radius=6)
+        pygame.draw.rect(surf, (115, 220, 255, 255), self.manual_btn_rect, 2, border_radius=6)
+        surf.blit(self.font_xs.render("[M / TAB] JJK MANUAL (22)", True, (225, 248, 255)), (40, 58))
 
-        surf.blit(self.font_md.render(f"WAVE {self.wave}", True, (250, 215, 95)), (270, 22))
-        surf.blit(self.font_sm.render(f"SCORE: {self.score}", True, (235, 235, 245)), (270, 50))
-        tag_txt = f"{self.combo}x ARCANE COMBO!" if self.combo > 1 else "HD BLOOM  •  UNLIMITED"
-        tag_col = (255, 165, 70) if self.combo > 1 else (115, 245, 155)
+        surf.blit(self.font_md.render(f"WAVE {self.wave}", True, (125, 225, 255)), (270, 22))
+        surf.blit(self.font_sm.render(f"EXORCISED: {self.score}", True, (235, 240, 255)), (270, 50))
+        tag_txt = f"{self.combo}x BLACK FLASH ZONE!" if self.combo > 1 else "SIX EYES  •  UNLIMITED CE"
+        tag_col = (255, 65, 95) if self.combo > 1 else (115, 235, 255)
         surf.blit(self.font_xs.render(tag_txt, True, tag_col), (270, 75))
-        surf.blit(self.font_xs.render("[2/K] Tesla Arc  [E] Supernova  [T/Y/U] New  [F11] Full", True, (208, 195, 165)), (28, 88))
+        surf.blit(self.font_xs.render("[1] Blue  [2] Red  [E/B] Hollow Purple  [3] Infinity  [5/V] Void", True, (195, 215, 245)), (26, 88))
 
         # 5. Center Banner (auto-fits between top-left panel and top-right PiP!)
         if self.banner_timer > 0.0 and self.banner_text and not self.manual.is_open:

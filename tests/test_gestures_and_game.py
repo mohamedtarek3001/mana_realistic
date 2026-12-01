@@ -77,7 +77,7 @@ class TestGestureClassification(unittest.TestCase):
         cases = [
             ((False, True, False, False, False), GestureType.POINT, SpellCategory.OFFENSE),
             ((True, True, False, False, False), GestureType.L_SIGN, SpellCategory.BEAM),
-            ((False, True, True, False, False), GestureType.PEACE, SpellCategory.OFFENSE),
+            ((False, True, True, False, False), GestureType.PEACE, SpellCategory.CROWD_CONTROL),
             ((False, True, True, True, False), GestureType.THREE_FINGERS, SpellCategory.CROWD_CONTROL),
             ((True, True, True, True, True), GestureType.OPEN_PALM, SpellCategory.DEFENSE),
             ((False, False, False, False, False), GestureType.FIST, SpellCategory.AOE_OFFENSE),
@@ -109,11 +109,12 @@ class TestGestureClassification(unittest.TestCase):
         self.assertEqual(v_gest, GestureType.VULCAN_BLADE)
         self.assertGreaterEqual(v_conf, 0.88)
 
-        # Verify all 8 Two-Handed Fusion & Chargeable combos
+        # Verify all 8 Two-Handed Domain Expansions & Gojo Red+Blue Convergence Fusions
         fusion_pairs = [
             ((GestureType.OPEN_PALM, GestureType.OPEN_PALM), GestureType.DUAL_PALM),
             ((GestureType.FIST, GestureType.FIST), GestureType.DUAL_FIST),
             ((GestureType.PEACE, GestureType.PEACE), GestureType.DUAL_PEACE),
+            ((GestureType.POINT, GestureType.L_SIGN), GestureType.FIRESTORM_FUSION),
             ((GestureType.POINT, GestureType.OPEN_PALM), GestureType.FIRESTORM_FUSION),
             ((GestureType.HORNS, GestureType.HORNS), GestureType.DUAL_HORNS),
             ((GestureType.SPIDER, GestureType.SPIDER), GestureType.DUAL_SPIDER),
@@ -418,36 +419,76 @@ class TestDetectorAndGameEngine(unittest.TestCase):
                     app.step(0.06, active_gesture=GestureType.NONE, target_norm_aim=(0.5, 0.65))
                 app.base.graphicsEngine.renderFrame()
 
-            # 2b. Verify live 3D fractal electricity + Tesla Pylon conduction + Goblin Bomber keg blast
+            # 2b. Verify live 3D fractal electricity (Black Flash / Veil Pylon) + Exploding Curse chain blast
             app.reset_game()
             pylons = [p for p in app.world.props if p.kind == "tesla_pylon"]
-            self.assertGreaterEqual(len(pylons), 2, "World should include roadside conductive Tesla Pylons")
+            self.assertGreaterEqual(len(pylons), 2, "World should include roadside Cursed Veil Pylons")
             py = pylons[0]
-            knight = Monster3DActor(app.monsters_root, "dark_knight", "Knight", py.x + 2.0, py.y, 120.0, 0.0, 12.0, 150)
-            bomber = Monster3DActor(app.monsters_root, "goblin_bomber", "Bomber", py.x - 2.0, py.y, 20.0, 0.0, 15.0, 120)
+            knight = Monster3DActor(app.monsters_root, "dark_knight", "Hanami", py.x + 2.0, py.y, 120.0, 0.0, 12.0, 150)
+            bomber = Monster3DActor(app.monsters_root, "goblin_bomber", "Transfigured", py.x - 2.0, py.y, 20.0, 0.0, 15.0, 120)
             app.monsters = [knight, bomber]
             app._apply_3d_environmental_effect(GestureType.PEACE, py.x, py.y, radius=10.0)
-            self.assertGreater(py.electrified_timer, 0.0, "Lightning should energize Tesla Pylon")
+            self.assertGreater(py.electrified_timer, 0.0, "Cursed electricity should energize Veil Pylon")
             app._damage_monster_3d(bomber, 40.0, (255, 160, 40), element_tag="fire")
-            self.assertLess(knight.hp, 120.0, "Exploding Goblin Bomber keg should blast nearby Dark Knight")
-            app.step(0.05, GestureType.PEACE, (0.5, 0.65))
-            self.assertGreater(app.vfx.electricity._geom_node.getNumGeoms(), 0, "Fractal 3D electricity Geom should be active")
+            self.assertLess(knight.hp, 120.0, "Exploding Transfigured Human should blast nearby Curse")
+            for _ in range(6):
+                app.step(0.06, GestureType.FIST, (0.5, 0.65))
+            app.step(0.05, GestureType.NONE, (0.5, 0.65))  # Unleash Black Flash!
+            app.step(0.05, GestureType.NONE, (0.5, 0.65))
+            self.assertGreater(app.vfx.electricity._geom_node.getNumGeoms(), 0, "Black Flash fractal 3D electricity Geom should be active")
 
-            # 3. Verify Tier III Overcharged Supernova Star critical-mass auto-detonation (>2.3x scale)
+            # 3. Verify Gojo Limitless: Lapse Blue (pull), Reversal Red (repel), Red+Blue -> 200% Hollow Purple & Unlimited Void!
             app.reset_game()
-            boss = Monster3DActor(app.monsters_root, "golem", "Boss Golem", 0.0, 38.0, 400.0, 0.0, 15.0, 300)
+            curse_blue = Monster3DActor(app.monsters_root, "imp", "Grade-3 Curse", 9.0, 48.0, 350.0, 0.0, 10.0, 100)
+            app.monsters = [curse_blue]
+            for _ in range(6):
+                app.step(0.06, GestureType.L_SIGN, (0.5, 0.65))
+            app.step(0.05, GestureType.NONE, (0.5, 0.65))  # Cast Lapse: Blue near (0, ~48)
+            for _ in range(8):
+                app.step(0.06, GestureType.NONE, (0.5, 0.65))
+            self.assertLess(abs(curse_blue.x), 7.5, "Lapse: Blue should gravitationally drag Cursed Spirits inward")
+
+            app.reset_game()
+            curse_red = Monster3DActor(app.monsters_root, "golem", "Dagon", 0.0, 46.0, 350.0, 0.0, 10.0, 100)
+            app.monsters = [curse_red]
+            for _ in range(6):
+                app.step(0.06, GestureType.POINT, (0.5, 0.65))
+            app.step(0.05, GestureType.NONE, (0.5, 0.65))  # Cast Reversal: Red
+            for _ in range(14):
+                app.step(0.06, GestureType.NONE, (0.5, 0.65))
+            self.assertGreater(curse_red.y, 55.0, "Reversal: Red should violently blast Cursed Spirits backward")
+
+            # Verify Tier III Overcharged Hollow Purple (Red + Blue orbiting convergence -> Avenue Trench Erasure!)
+            app.reset_game()
+            boss = Monster3DActor(app.monsters_root, "golem", "Mahoraga", 0.0, 38.0, 420.0, 0.0, 15.0, 300)
             app.monsters.append(boss)
+            pre_ave_h = app.world.terrain.get_height_at(0.0, 34.0)
             sn_cast = None
+            saw_red_blue_orbs = False
             for _ in range(42):
                 r = app.step(0.05, GestureType.STAR_PINCH, (0.5, 0.65), (0.1, 0.0), 0.1)
+                if not app.mage_rig.conv_blue_orb.isHidden() and not app.mage_rig.conv_red_orb.isHidden():
+                    saw_red_blue_orbs = True
                 if r is not None:
                     sn_cast = r
                     break
+            self.assertTrue(saw_red_blue_orbs, "Charging Hollow Purple should display orbiting Blue & Red spheres before merging")
             self.assertEqual(sn_cast, SPELLS_BY_GESTURE[GestureType.STAR_PINCH])
             self.assertIn("TIER 3 OVERCHARGE", app.banner_text)
             for _ in range(15):
                 app.step(0.06, GestureType.NONE, (0.5, 0.65))
-            self.assertLess(boss.hp, 200.0, "Overcharged Supernova Star should deal massive >200 Tier-3 damage")
+            self.assertLess(boss.hp, 180.0, "200% Overcharged Hollow Purple should deal massive Imaginary Mass damage")
+            self.assertLess(app.world.terrain.get_height_at(0.0, 34.0), pre_ave_h - 0.3, "Hollow Purple should carve an erasure trench")
+
+            # Verify Domain Expansion: Unlimited Void activates cosmic sky & paralyzes curses
+            app.reset_game()
+            jogo = Monster3DActor(app.monsters_root, "beholder", "Jogo", 0.0, 42.0, 300.0, 1.5, 12.0, 200)
+            app.monsters = [jogo]
+            for _ in range(8):
+                if app.step(0.05, GestureType.DUAL_PEACE, (0.5, 0.65)) is not None:
+                    break
+            self.assertGreater(app.domain_void_timer, 2.0)
+            self.assertGreater(jogo.rooted_timer, 3.0)
 
             # 4. Verify Spell Manual OpenGL overlay renders cleanly across all 4 tabs
             app.manual.toggle()

@@ -34,26 +34,26 @@ from spellcaster.sfx import SpellSoundBank
 
 
 KEY_TO_GESTURE: Dict[int, GestureType] = {
-    # 14 Single-Hand Spells
-    pygame.K_1: GestureType.POINT,
-    pygame.K_2: GestureType.PEACE,
+    # 14 Single-Hand Sorcerer Techniques
+    pygame.K_1: GestureType.L_SIGN,
+    pygame.K_2: GestureType.POINT,
     pygame.K_3: GestureType.OPEN_PALM,
     pygame.K_4: GestureType.FIST,
-    pygame.K_5: GestureType.HORNS,
+    pygame.K_5: GestureType.PEACE,
     pygame.K_6: GestureType.THUMBS_UP,
     pygame.K_7: GestureType.SPIDER,
-    pygame.K_8: GestureType.L_SIGN,
+    pygame.K_8: GestureType.HORNS,
     pygame.K_9: GestureType.THREE_FINGERS,
     pygame.K_0: GestureType.SHAKA,
     pygame.K_e: GestureType.STAR_PINCH,
     pygame.K_k: GestureType.PINKY_SPARK,
     pygame.K_t: GestureType.VULCAN_BLADE,
     pygame.K_y: GestureType.CLAW_THORN,
-    # 8 Two-Handed Fusion & Chargeable Spells
+    # 8 Two-Handed Domain Expansions & Convergence Fusions
+    pygame.K_b: GestureType.FIRESTORM_FUSION,
+    pygame.K_v: GestureType.DUAL_PEACE,
     pygame.K_z: GestureType.DUAL_PALM,
     pygame.K_x: GestureType.DUAL_FIST,
-    pygame.K_v: GestureType.DUAL_PEACE,
-    pygame.K_b: GestureType.FIRESTORM_FUSION,
     pygame.K_n: GestureType.DUAL_HORNS,
     pygame.K_g: GestureType.DUAL_SPIDER,
     pygame.K_f: GestureType.SOLAR_SPIRIT,

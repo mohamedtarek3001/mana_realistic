@@ -61,6 +61,7 @@ def make_sky_dome_node(radius: float = 240.0, rings: int = 24, slices: int = 36)
     np_sky.setTwoSided(True)
     np_sky.setShader(lib.sky_shader, 10)
     np_sky.setShaderInput("u_time", 0.0)
+    np_sky.setShaderInput("u_domain_void", 0.0)
     np_sky.setLightOff(1)
     np_sky.setFogOff(1)
     np_sky.setBin("background", 0)
@@ -140,13 +141,13 @@ class MedievalHighlandWorld3D:
         self.populate_props()
 
     def _setup_lighting_and_fog(self, enable_shadows: bool = True) -> None:
-        amb = AmbientLight("sky_ambient")
-        amb.setColor(Vec4(0.46, 0.52, 0.62, 1.0))
+        amb = AmbientLight("curtain_ambient")
+        amb.setColor(Vec4(0.42, 0.46, 0.64, 1.0))
         amb_np = self.render.attachNewNode(amb)
         self.render.setLight(amb_np)
 
-        sun_light = DirectionalLight("golden_sun")
-        sun_light.setColor(Vec4(0.95, 0.86, 0.68, 1.0))
+        sun_light = DirectionalLight("cursed_moonlight")
+        sun_light.setColor(Vec4(0.78, 0.84, 1.0, 1.0))
         if enable_shadows:
             sun_light.setShadowCaster(True, 2048, 2048)
             lens = sun_light.getLens()
@@ -157,15 +158,15 @@ class MedievalHighlandWorld3D:
         sun_np.lookAt(0.0, 56.0, 0.0)
         self.render.setLight(sun_np)
 
-        rim_light = DirectionalLight("horizon_rim")
-        rim_light.setColor(Vec4(0.34, 0.25, 0.16, 1.0))
+        rim_light = DirectionalLight("shibuya_neon_rim")
+        rim_light.setColor(Vec4(0.32, 0.18, 0.42, 1.0))
         rim_np = self.render.attachNewNode(rim_light)
         rim_np.setHpr(165.0, -12.0, 0.0)
         self.render.setLight(rim_np)
 
-        fog = Fog("highland_aerial_fog")
-        fog.setColor(0.88, 0.80, 0.66)
-        fog.setExpDensity(0.0042)
+        fog = Fog("tobari_curtain_fog")
+        fog.setColor(0.18, 0.14, 0.30)
+        fog.setExpDensity(0.0040)
         self.render.setFog(fog)
 
     def _build_3d_clouds(self) -> None:
@@ -186,91 +187,94 @@ class MedievalHighlandWorld3D:
             self.clouds.append((c_np, cy, cz))
 
     def _build_scenic_architecture(self) -> NodePath:
-        arch = self.render.attachNewNode("medieval_architecture")
+        arch = self.render.attachNewNode("jjk_shibuya_architecture")
 
-        # A. 3D Hilltop Castle Keep on Left Highland Ridge
-        cx, cy = -26.0, 98.0
+        # A. 3D Tokyo Jujutsu High 5-Story Pagoda & Sanctuary Hall on Left Ridge
+        cx, cy = -26.0, 96.0
         cz = self.terrain.get_height_at(cx, cy) - 1.2
-        castle = arch.attachNewNode("hilltop_castle")
-        castle.setPos(cx, cy, cz)
+        pagoda = arch.attachNewNode("jujutsu_high_pagoda")
+        pagoda.setPos(cx, cy, cz)
 
-        keep = make_box_node("keep", 9.0, 9.0, 13.5, color=(0.74, 0.72, 0.76, 1.0))
-        keep.setTexture(self.assets.textures["stone_masonry"])
-        keep.setMaterial(self.assets.materials["stone"])
-        keep.reparentTo(castle)
-        wall = make_box_node("curtain_wall", 16.5, 13.0, 7.5, color=(0.78, 0.76, 0.80, 1.0))
-        wall.setTexture(self.assets.textures["stone_masonry"])
-        wall.setMaterial(self.assets.materials["stone"])
-        wall.reparentTo(castle)
+        base_hall = make_box_node("sanctuary_base", 15.0, 12.0, 4.2, color=(0.24, 0.22, 0.26, 1.0))
+        base_hall.setTexture(self.assets.textures["stone_masonry"])
+        base_hall.reparentTo(pagoda)
 
-        # 4 Corner Towers + Conical Crimson Roofs + Central Spire
-        tower_spots = [(-8.2, -6.5, 10.5), (8.2, -6.5, 10.5), (-8.2, 6.5, 10.5), (8.2, 6.5, 10.5), (0.0, 0.0, 16.5)]
-        for tx, ty, th in tower_spots:
-            rad = 2.1 if th < 14 else 2.6
-            twr = make_cylinder_node("tower", rad, rad * 0.95, th, slices=18, color=(0.78, 0.76, 0.80, 1.0))
-            twr.setTexture(self.assets.textures["stone_masonry"])
-            twr.setPos(tx, ty, 0.0)
-            twr.reparentTo(castle)
-            roof = make_cylinder_node("spire", rad * 1.28, 0.0, 4.6, slices=18, color=(0.74, 0.18, 0.20, 1.0))
-            roof.setPos(tx, ty, th)
-            roof.reparentTo(castle)
-
-        # Warm glowing hall windows on castle facade
-        for wx in (-2.2, 2.2):
-            win = make_box_node("win", 1.1, 0.4, 2.0, color=(1.0, 0.88, 0.42, 1.0))
+        for tier in range(4):
+            tz = 4.2 + tier * 4.2
+            span = 11.2 - tier * 1.9
+            core_b = make_box_node(f"pagoda_core_{tier}", span * 0.68, span * 0.68, 3.6, color=(0.86, 0.82, 0.76, 1.0))
+            core_b.setPos(0.0, 0.0, tz)
+            core_b.reparentTo(pagoda)
+            eave = make_cylinder_node(f"pagoda_roof_{tier}", span * 0.76, span * 0.28, 1.7, slices=4, color=(0.76, 0.14, 0.18, 1.0))
+            eave.setH(45.0)
+            eave.setPos(0.0, 0.0, tz + 3.2)
+            eave.reparentTo(pagoda)
+            win = make_box_node(f"lantern_win_{tier}", 1.4, 0.3, 1.4, color=(1.0, 0.82, 0.38, 1.0))
             win.setLightOff(1)
-            win.setPos(wx, -6.6, 8.2)
-            win.reparentTo(castle)
+            win.setPos(0.0, -span * 0.35, tz + 1.2)
+            win.reparentTo(pagoda)
 
-        # B. 3D Spinning Medieval Windmill on Right Sunlit Meadow Hill
-        mx, my = 24.5, 78.0
-        mz = self.terrain.get_height_at(mx, my) - 0.8
-        mill = arch.attachNewNode("windmill")
-        mill.setPos(mx, my, mz)
-        mill.setH(22.0)
+        spire_finial = make_cylinder_node("sorin_spire", 0.35, 0.06, 5.2, slices=10, color=(0.95, 0.82, 0.32, 1.0))
+        spire_finial.setMaterial(self.assets.materials["gold"])
+        spire_finial.setPos(0.0, 0.0, 21.0)
+        spire_finial.reparentTo(pagoda)
 
-        mill_body = make_cylinder_node("mill_tower", 3.1, 2.1, 10.5, slices=18, color=(0.92, 0.86, 0.74, 1.0))
-        mill_body.setTexture(self.assets.textures["stone_masonry"])
-        mill_body.reparentTo(mill)
-        mill_cap = make_cylinder_node("mill_roof", 2.45, 0.0, 3.4, slices=18, color=(0.58, 0.26, 0.16, 1.0))
-        mill_cap.setTexture(self.assets.textures["wood_bark"])
-        mill_cap.setPos(0.0, 0.0, 10.5)
-        mill_cap.reparentTo(mill)
+        # B. 3D Shibuya Skyscraper Skyline & Spinning Cursed Veil Emitter on Right Ridge
+        mx, my = 25.5, 82.0
+        mz = self.terrain.get_height_at(mx, my) - 1.0
+        shibuya_cluster = arch.attachNewNode("shibuya_towers")
+        shibuya_cluster.setPos(mx, my, mz)
 
-        sails_hub = mill.attachNewNode("windmill_sails_hub")
-        sails_hub.setPos(0.0, -2.35, 8.8)
-        hub_knob = make_sphere_node("hub", 0.55, 10, 12, color=(0.38, 0.24, 0.14, 1.0))
-        hub_knob.reparentTo(sails_hub)
-        for k in range(4):
-            arm = sails_hub.attachNewNode(f"sail_{k}")
-            arm.setR(k * 90.0)
-            spar = make_box_node("spar", 0.26, 0.22, 7.6, color=(0.45, 0.28, 0.16, 1.0))
-            spar.setTexture(self.assets.textures["wood_bark"])
-            spar.reparentTo(arm)
-            canvas = make_box_node("canvas", 1.45, 0.08, 6.2, color=(0.98, 0.95, 0.88, 1.0))
-            canvas.setPos(0.82, -0.06, 1.2)
-            canvas.reparentTo(arm)
+        tower_defs = [
+            (0.0, 0.0, 6.8, 6.8, 22.0, (0.16, 0.78, 1.0, 1.0)),
+            (8.2, 7.5, 5.8, 5.8, 17.5, (0.88, 0.24, 0.96, 1.0)),
+            (-6.5, 9.0, 5.2, 5.2, 15.0, (1.0, 0.38, 0.48, 1.0)),
+        ]
+        for bx, by_t, bw, bd, bh, neon_c in tower_defs:
+            bld = make_box_node("shibuya_tower", bw, bd, bh, color=(0.16, 0.18, 0.26, 1.0))
+            bld.setPos(bx, by_t, 0.0)
+            bld.reparentTo(shibuya_cluster)
+            for wz_band in range(3, int(bh) - 1, 3):
+                neon = make_box_node("neon_strip", bw + 0.18, bd + 0.18, 0.42, color=neon_c)
+                neon.setLightOff(1)
+                neon.setPos(bx, by_t, float(wz_band))
+                neon.reparentTo(shibuya_cluster)
 
-        # C. 3D Medieval Stone Gatehouse Spanning Far Valley Pass
+        sails_hub = shibuya_cluster.attachNewNode("cursed_veil_rotor")
+        sails_hub.setPos(0.0, 0.0, 23.8)
+        veil_core = make_sphere_node("veil_core", 1.15, 12, 14, color=(0.45, 0.78, 1.0, 0.95))
+        veil_core.setLightOff(1)
+        veil_core.reparentTo(sails_hub)
+        for k in range(3):
+            ring_bar = make_box_node(f"veil_ring_{k}", 5.2, 0.22, 0.22, color=(0.35, 0.85, 1.0, 1.0))
+            ring_bar.setLightOff(1)
+            ring_bar.setR(k * 60.0)
+            ring_bar.reparentTo(sails_hub)
+
+        # C. 3D Colossal Vermilion Torii Gate Spanning Far Shibuya / Sanctuary Avenue
         gy = 116.0
         gx = self.terrain.road_center_x(gy)
         gz = self.terrain.get_height_at(gx, gy)
-        gate = arch.attachNewNode("valley_gatehouse")
+        gate = arch.attachNewNode("shrine_torii_gate")
         gate.setPos(gx, gy, gz)
-        for side in (-5.6, 5.6):
-            pil = make_box_node("gate_pillar", 2.8, 3.2, 9.5, color=(0.68, 0.66, 0.70, 1.0))
-            pil.setTexture(self.assets.textures["stone_masonry"])
+        for side in (-5.8, 5.8):
+            pil = make_cylinder_node("torii_pillar", 0.95, 0.82, 11.2, slices=16, color=(0.86, 0.14, 0.16, 1.0))
             pil.setPos(side, 0.0, 0.0)
             pil.reparentTo(gate)
-            brazier = make_sphere_node("gate_flame", 1.05, 12, 14, color=(1.0, 0.72, 0.20, 1.0))
-            apply_plasma_orb_shader(brazier, (1.0, 0.92, 0.35, 0.95), (1.0, 0.28, 0.04, 0.9), intensity=1.7, turbulence=1.4, additive=True)
-            brazier.setPos(side, -1.7, 9.8)
+            brazier = make_sphere_node("cursed_lantern", 1.05, 12, 14, color=(0.35, 0.78, 1.0, 1.0))
+            apply_plasma_orb_shader(brazier, (0.85, 0.96, 1.0, 0.95), (0.18, 0.45, 1.0, 0.9), intensity=1.7, turbulence=1.4, additive=True)
+            brazier.setPos(side, -1.5, 8.6)
             brazier.reparentTo(gate)
             self.brazier_flames.append(brazier)
-        lintel = make_box_node("gate_lintel", 14.4, 3.0, 2.2, color=(0.70, 0.68, 0.72, 1.0))
-        lintel.setTexture(self.assets.textures["stone_masonry"])
-        lintel.setPos(0.0, 0.0, 8.8)
-        lintel.reparentTo(gate)
+        kasagi = make_box_node("torii_kasagi", 16.8, 1.6, 1.25, color=(0.88, 0.14, 0.16, 1.0))
+        kasagi.setPos(0.0, 0.0, 10.8)
+        kasagi.reparentTo(gate)
+        nuki = make_box_node("torii_nuki", 14.2, 1.1, 0.85, color=(0.82, 0.12, 0.14, 1.0))
+        nuki.setPos(0.0, 0.0, 8.6)
+        nuki.reparentTo(gate)
+        tablet = make_box_node("torii_tablet", 1.8, 1.3, 2.2, color=(0.14, 0.12, 0.18, 1.0))
+        tablet.setPos(0.0, 0.0, 9.0)
+        tablet.reparentTo(gate)
 
         # D. Scenic Mossy Highland Boulders & Wildflower Shrubs along Road Verges
         scenic_rng = random.Random(314)
@@ -339,25 +343,26 @@ class MedievalHighlandWorld3D:
         blossom_np.hide()
 
         if kind == "oak_tree":
-            trunk = make_cylinder_node("trunk", 0.64, 0.38, 4.0, slices=14, color=(0.52, 0.34, 0.20, 1.0))
+            trunk = make_cylinder_node("trunk", 0.64, 0.38, 4.0, slices=14, color=(0.36, 0.24, 0.20, 1.0))
             trunk.setTexture(self.assets.textures["wood_bark"])
             trunk.reparentTo(intact)
-            # Lush multi-clustered organic leaf boughs with dappled foliage texture
+            # Jujutsu High Sakura Cherry-Blossom Canopy!
             for ox, oy, oz, rad, col in (
-                (0.0, 0.0, 5.2, 2.45, (0.24, 0.68, 0.24, 1.0)),
-                (-1.45, 0.45, 4.4, 1.85, (0.19, 0.58, 0.20, 1.0)),
-                (1.45, -0.35, 4.5, 1.92, (0.28, 0.72, 0.26, 1.0)),
-                (0.25, 1.05, 5.95, 1.72, (0.34, 0.78, 0.28, 1.0)),
-                (-0.75, -0.95, 4.85, 1.78, (0.22, 0.64, 0.22, 1.0)),
-                (0.80, 0.75, 4.95, 1.70, (0.30, 0.74, 0.26, 1.0)),
+                (0.0, 0.0, 5.2, 2.45, (0.96, 0.64, 0.78, 1.0)),
+                (-1.45, 0.45, 4.4, 1.85, (0.88, 0.52, 0.68, 1.0)),
+                (1.45, -0.35, 4.5, 1.92, (0.98, 0.72, 0.84, 1.0)),
+                (0.25, 1.05, 5.95, 1.72, (1.0, 0.78, 0.88, 1.0)),
+                (-0.75, -0.95, 4.85, 1.78, (0.92, 0.58, 0.74, 1.0)),
+                (0.80, 0.75, 4.95, 1.70, (0.96, 0.68, 0.82, 1.0)),
             ):
                 sp = make_sphere_node("canopy", rad, 14, 18, color=col)
-                sp.setTexture(self.assets.textures["foliage"])
+                sp.setMaterial(self.assets.materials["sakura"])
                 sp.setScale(1.12, 1.05, 0.88)
                 sp.setPos(ox, oy, oz)
                 sp.reparentTo(foliage)
             for bx, by, bz in ((-1.2, -1.1, 5.2), (1.3, -0.9, 5.0), (0.0, -1.6, 5.8)):
-                bl = make_sphere_node("blossom", 0.42, 8, 10, color=(1.0, 0.68, 0.85, 1.0))
+                bl = make_sphere_node("blossom", 0.42, 8, 10, color=(1.0, 0.72, 0.88, 1.0))
+                bl.setMaterial(self.assets.materials["sakura"])
                 bl.setPos(bx, by, bz)
                 bl.reparentTo(blossom_np)
             st = make_cylinder_node("char_stump", 0.65, 0.52, 1.3, slices=12, color=(0.18, 0.14, 0.12, 1.0))

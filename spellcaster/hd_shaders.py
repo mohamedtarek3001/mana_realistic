@@ -33,6 +33,7 @@ void main() {
 SKY_DOME_FRAG = """#version 150
 in vec3 v_dir;
 uniform float u_time;
+uniform float u_domain_void;
 out vec4 fragColor;
 
 float hash21(vec2 p) {
@@ -67,32 +68,47 @@ void main() {
     vec3 d = normalize(v_dir);
     float elev = clamp(d.z, -0.15, 1.0);
 
-    // Rayleigh + Golden Hour Mie atmospheric scattering gradient
-    vec3 zenith = vec3(0.09, 0.28, 0.68);
-    vec3 mid_sky = vec3(0.32, 0.62, 0.88);
-    vec3 horizon = vec3(0.98, 0.78, 0.52);
+    // JJK "Emerge from darkness, blacker than darkness" Curtain (Tobari) Twilight Sky
+    vec3 zenith = vec3(0.03, 0.04, 0.14);
+    vec3 mid_sky = vec3(0.11, 0.14, 0.34);
+    vec3 horizon = vec3(0.32, 0.18, 0.46);
 
-    vec3 sky = mix(horizon, mid_sky, smoothstep(-0.04, 0.28, elev));
-    sky = mix(sky, zenith, smoothstep(0.22, 0.88, elev));
+    vec3 sky = mix(horizon, mid_sky, smoothstep(-0.04, 0.30, elev));
+    sky = mix(sky, zenith, smoothstep(0.24, 0.88, elev));
 
-    // Sun direction in valley sky
-    vec3 sun_dir = normalize(vec3(0.09, 0.94, 0.31));
-    float sun_dot = max(0.0, dot(d, sun_dir));
+    // Luminous Cursed Moon & Six-Eyes azure-violet corona
+    vec3 moon_dir = normalize(vec3(0.12, 0.92, 0.36));
+    float moon_dot = max(0.0, dot(d, moon_dir));
+    sky += vec3(0.35, 0.52, 0.98) * pow(moon_dot, 8.0) * 0.48;
+    sky += vec3(0.75, 0.88, 1.0) * pow(moon_dot, 160.0) * 1.45;
+    sky += vec3(0.98, 0.99, 1.0) * smoothstep(0.9982, 0.9994, moon_dot) * 1.9;
 
-    // Warm atmospheric sun glow & bright solar corona
-    sky += vec3(1.0, 0.62, 0.24) * pow(sun_dot, 7.0) * 0.55;
-    sky += vec3(1.0, 0.95, 0.80) * pow(sun_dot, 180.0) * 1.65;
-    sky += vec3(1.0, 1.0, 0.95) * smoothstep(0.9985, 0.9996, sun_dot) * 2.2;
+    // Subtle Curtain Barrier (Tobari) geometric veil lines high overhead
+    if (elev > 0.08) {
+        vec2 veil_uv = d.xy / (elev + 0.35) * 9.0;
+        float grid = abs( fract(veil_uv.x) - 0.5 ) < 0.018 || abs( fract(veil_uv.y) - 0.5 ) < 0.018 ? 1.0 : 0.0;
+        sky += vec3(0.18, 0.42, 0.85) * grid * 0.08 * smoothstep(0.08, 0.55, elev);
+    }
 
-    // Volumetric wispy high-altitude clouds projected onto sky dome
+    // Drifting cursed-energy nebula clouds
     if (elev > 0.02) {
         vec2 uv = d.xy / (elev + 0.22) * 2.4;
         uv.x += u_time * 0.018;
         uv.y -= u_time * 0.008;
         float n = fbm(uv);
         float cloud = smoothstep(0.48, 0.82, n) * smoothstep(0.02, 0.18, elev);
-        vec3 cloud_lit = mix(vec3(0.86, 0.82, 0.88), vec3(1.0, 0.95, 0.84), pow(sun_dot, 3.0) * 0.8 + 0.2);
-        sky = mix(sky, cloud_lit, cloud * 0.68);
+        vec3 cloud_lit = mix(vec3(0.18, 0.20, 0.38), vec3(0.55, 0.68, 0.98), pow(moon_dot, 3.0) * 0.8 + 0.2);
+        sky = mix(sky, cloud_lit, cloud * 0.62);
+    }
+
+    // Domain Expansion: UNLIMITED VOID cosmic event horizon override!
+    if (u_domain_void > 0.01) {
+        vec3 void_bg = vec3(0.01, 0.01, 0.03);
+        float ring_dist = abs(moon_dot - 0.94);
+        float bh_ring = exp(-ring_dist * 48.0);
+        float streak = fbm(d.xy * 18.0 + vec2(u_time * 0.4, 0.0));
+        vec3 void_col = void_bg + vec3(0.95, 0.98, 1.0) * bh_ring * 1.6 + vec3(0.28, 0.55, 1.0) * pow(streak, 3.0) * 0.85;
+        sky = mix(sky, void_col, clamp(u_domain_void, 0.0, 1.0));
     }
 
     fragColor = vec4(sky, 1.0);
@@ -400,6 +416,25 @@ class HDAssetLibrary:
         mat_stone.setSpecular(Vec4(0.24, 0.26, 0.30, 1.0))
         mat_stone.setShininess(32.0)
         self.materials["stone"] = mat_stone
+
+        # Warm sorcerer skin & dark-indigo Jujutsu High uniform rim illumination under the Shibuya Veil
+        mat_skin = Material("skin_mat")
+        mat_skin.setEmission(Vec4(0.32, 0.23, 0.20, 1.0))
+        mat_skin.setSpecular(Vec4(0.18, 0.15, 0.14, 1.0))
+        mat_skin.setShininess(18.0)
+        self.materials["skin"] = mat_skin
+
+        mat_uniform = Material("uniform_mat")
+        mat_uniform.setEmission(Vec4(0.05, 0.06, 0.13, 1.0))
+        mat_uniform.setSpecular(Vec4(0.20, 0.22, 0.34, 1.0))
+        mat_uniform.setShininess(24.0)
+        self.materials["uniform"] = mat_uniform
+
+        mat_sakura = Material("sakura_mat")
+        mat_sakura.setEmission(Vec4(0.24, 0.11, 0.17, 1.0))
+        mat_sakura.setSpecular(Vec4(0.12, 0.08, 0.10, 1.0))
+        mat_sakura.setShininess(12.0)
+        self.materials["sakura"] = mat_sakura
 
 
 def apply_plasma_orb_shader(

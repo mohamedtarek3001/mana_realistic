@@ -43,25 +43,32 @@ in vec2 v_uv;
 out vec4 fragColor;
 
 void main() {
-    // v_uv.x in [-1, 1] across ribbon width; v_uv.y in [0, 1] along arc length
     float d = abs(v_uv.x);
     float edge_fade = smoothstep(1.0, 0.05, d);
+    float len_t = abs(v_uv.y);
 
-    // Razor-thin white-hot ionized spine + rich electric cobalt-cyan & violet corona sheath
-    float core = exp(-d * d * 56.0);
-    float mid_plasma = exp(-d * d * 8.5);
-    float outer_corona = pow(max(0.0, 1.0 - d), 2.8);
+    float core = exp(-d * d * 54.0);
+    float mid_plasma = exp(-d * d * 8.2);
+    float outer_corona = pow(max(0.0, 1.0 - d), 2.7);
+    float bead = 0.88 + 0.12 * sin(len_t * 48.0);
 
-    // High-voltage plasma beading along the arc channel
-    float bead = 0.86 + 0.14 * sin(v_uv.y * 48.0);
+    // Negative v_uv.y encodes JJK BLACK FLASH (Kokusen): pitch-black core + blazing crimson-scarlet sheath!
+    if (v_uv.y < -0.5) {
+        vec3 crimson = vec3(1.0, 0.05, 0.14);
+        vec3 dark_core = vec3(0.015, 0.0, 0.02);
+        vec3 sheath = crimson * (mid_plasma * 1.35 + outer_corona * 0.65) * bead;
+        vec3 col = mix(sheath, dark_core, clamp(core * 1.25, 0.0, 1.0));
+        float alpha = clamp((outer_corona * 0.45 + mid_plasma * 0.88 + core * 0.98) * edge_fade * v_color.a, 0.0, 1.0);
+        fragColor = vec4(col, alpha);
+        return;
+    }
 
-    vec3 corona_violet = vec3(0.22, 0.18, 0.96);
-    vec3 electric_cyan = mix(vec3(0.05, 0.62, 1.0), v_color.rgb, 0.55);
-    vec3 plasma_col = mix(corona_violet, electric_cyan, 0.76) * mid_plasma * 0.92;
-    vec3 core_white = vec3(1.0, 0.99, 1.0) * core * 1.15;
-    vec3 col = (corona_violet * outer_corona * 0.36 + plasma_col + core_white) * bead;
+    vec3 corona_tint = mix(vec3(0.24, 0.16, 0.96), v_color.rgb, 0.45);
+    vec3 plasma_col = mix(corona_tint, v_color.rgb, 0.78) * mid_plasma * 1.05;
+    vec3 core_white = vec3(1.0, 0.99, 1.0) * core * 1.22;
+    vec3 col = (corona_tint * outer_corona * 0.38 + plasma_col + core_white) * bead;
 
-    float alpha = clamp((outer_corona * 0.34 + mid_plasma * 0.58 + core * 0.92) * edge_fade * v_color.a, 0.0, 1.0);
+    float alpha = clamp((outer_corona * 0.36 + mid_plasma * 0.64 + core * 0.95) * edge_fade * v_color.a, 0.0, 1.0);
     fragColor = vec4(col, alpha);
 }
 """
@@ -95,9 +102,6 @@ class LiveElectricityArcSystem:
         self.root.setDepthWrite(False)
         self.root.setBin("fixed", 45)
         self.root.setTransparency(TransparencyAttrib.MAlpha)
-        self.root.setAttrib(
-            ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne)
-        )
         self.rng = random.Random(seed)
         self._geom_node = GeomNode("electricity_ribbons")
         self._geom_np = self.root.attachNewNode(self._geom_node)
@@ -292,15 +296,16 @@ class LiveElectricityArcSystem:
                     side.normalize()
 
                     v_coord = i / max(1, n - 1)
+                    enc_v = -(v_coord + 1.0) if bolt.core_rgba[0] < 0.25 else v_coord
                     # Taper to whip-sharp tip on forked endings
                     taper = 1.0 - 0.58 * (v_coord ** 2)
                     off = side * (half_w * taper)
                     vw.addData3(pt - off)
                     cw.addData4(*rgba)
-                    tw.addData2(-1.0, v_coord)
+                    tw.addData2(-1.0, enc_v)
                     vw.addData3(pt + off)
                     cw.addData4(*rgba)
-                    tw.addData2(1.0, v_coord)
+                    tw.addData2(1.0, enc_v)
 
                 strips.addConsecutiveVertices(v_idx, n * 2)
                 strips.closePrimitive()

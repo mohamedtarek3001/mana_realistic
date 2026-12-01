@@ -532,145 +532,200 @@ class Monster3DActor:
 
 
 class FirstPersonMageRig3D:
-    """Camera-parented 3D Archmage Gauntlet (with 5 articulated 3D fingers) & Levitating Crystal Staff."""
+    """Camera-parented 3D Satoru Gojo Dual-Hand Sorcerer Rig (Jujutsu High navy sleeves, 10 articulated fingers, Red+Blue->Purple fusion)."""
 
     def __init__(self, camera_np: NodePath, render_root: NodePath) -> None:
-        self.rig = camera_np.attachNewNode("fp_mage_rig")
+        self.rig = camera_np.attachNewNode("fp_gojo_rig")
         assets = HDAssetLibrary.get()
 
-        # 1. Right Hand: Ornate HD Darkwood & Burnished Gold Crystal Staff
-        self.staff_pivot = self.rig.attachNewNode("staff_pivot")
-        self.staff_pivot.setPos(0.88, 2.35, -0.92)
-        self.staff_pivot.setHpr(8.0, 14.0, -8.0)
+        navy_col = (0.09, 0.11, 0.20, 1.0)
+        skin_col = (0.94, 0.78, 0.68, 1.0)
+        btn_gold = (0.95, 0.78, 0.28, 1.0)
 
-        shaft = make_cylinder_node("shaft", 0.065, 0.052, 1.55, slices=16, color=(0.46, 0.28, 0.16, 1.0))
-        shaft.setTexture(assets.textures["wood_bark"])
-        shaft.setMaterial(assets.materials["leather"])
-        shaft.setPos(0.0, 0.0, -0.95)
-        shaft.reparentTo(self.staff_pivot)
+        # 1. Right Hand: Gojo's Primary Technique Hand (Index Red, Pinch Purple, Void Mudra)
+        self.staff_pivot = self.rig.attachNewNode("right_sorcerer_hand")
+        self.staff_pivot.setPos(0.78, 2.22, -0.78)
+        self.staff_pivot.setHpr(10.0, 18.0, -8.0)
 
-        collar = make_cylinder_node("collar", 0.095, 0.11, 0.16, slices=16, color=(0.94, 0.78, 0.30, 1.0))
-        collar.setMaterial(assets.materials["gold"])
-        collar.setPos(0.0, 0.0, 0.52)
-        collar.reparentTo(self.staff_pivot)
+        r_sleeve = make_cylinder_node("r_sleeve", 0.20, 0.16, 0.68, slices=16, color=navy_col)
+        r_sleeve.setMaterial(assets.materials["uniform"])
+        r_sleeve.setPos(0.0, 0.0, -0.60)
+        r_sleeve.reparentTo(self.staff_pivot)
+        r_cuff = make_cylinder_node("r_cuff", 0.165, 0.165, 0.06, slices=16, color=(0.14, 0.16, 0.28, 1.0))
+        r_cuff.setMaterial(assets.materials["uniform"])
+        r_cuff.setPos(0.0, 0.0, 0.04)
+        r_cuff.reparentTo(self.staff_pivot)
+        r_btn = make_sphere_node("jjk_swirl_btn_r", 0.038, 8, 10, color=btn_gold)
+        r_btn.setMaterial(assets.materials["gold"])
+        r_btn.setPos(-0.15, -0.05, -0.06)
+        r_btn.reparentTo(self.staff_pivot)
 
-        for side in (-1, 1):
-            prong = make_cylinder_node("prong", 0.038, 0.018, 0.42, slices=12, color=(0.94, 0.78, 0.30, 1.0))
-            prong.setMaterial(assets.materials["gold"])
-            prong.setPos(side * 0.08, 0.0, 0.62)
-            prong.setR(side * -22.0)
-            prong.reparentTo(self.staff_pivot)
+        r_palm = make_box_node("r_palm", 0.33, 0.11, 0.31, color=skin_col)
+        r_palm.setMaterial(assets.materials["skin"])
+        r_palm.setPos(0.0, 0.0, 0.08)
+        r_palm.reparentTo(self.staff_pivot)
 
-        # Levitating 3D Faceted Crystal Gem
-        self.crystal_np = self.staff_pivot.attachNewNode("staff_crystal")
-        self.crystal_np.setPos(0.0, 0.0, 0.92)
-        top_pyr = make_cylinder_node("gem_top", 0.14, 0.0, 0.24, slices=8, color=(1.0, 1.0, 1.0, 0.95))
-        top_pyr.reparentTo(self.crystal_np)
-        bot_pyr = make_cylinder_node("gem_bot", 0.14, 0.0, 0.20, slices=8, color=(1.0, 1.0, 1.0, 0.95))
-        bot_pyr.setP(180.0)
-        bot_pyr.reparentTo(self.crystal_np)
-        self.crystal_np.setLightOff(1)
+        # 5 Hinged 3D Right-Hand Finger Joints: [thumb, index, middle, ring, pinky]
+        self.right_finger_joints: List[NodePath] = []
+        self._right_finger_curls: List[float] = [0.0] * 5
 
-        # Dual Counter-Rotating 3D Holographic Charge Rings
-        self.ring_outer = make_ring_disc_node("charge_ring_outer", 0.24, 0.30, slices=28, color=(1.0, 1.0, 1.0, 0.85))
+        r_th = self.staff_pivot.attachNewNode("r_finger_thumb")
+        r_th.setPos(-0.18, 0.0, 0.17)
+        r_th.setR(42.0)
+        r_th_seg = make_cylinder_node("r_th_seg", 0.044, 0.035, 0.24, slices=10, color=skin_col)
+        r_th_seg.setMaterial(assets.materials["skin"])
+        r_th_seg.reparentTo(r_th)
+        self.right_finger_joints.append(r_th)
+
+        rf_specs = [(-0.12, 0.30), (-0.04, 0.33), (0.04, 0.30), (0.12, 0.24)]
+        for idx, (fx, flen) in enumerate(rf_specs):
+            rfj = self.staff_pivot.attachNewNode(f"r_finger_{idx + 1}")
+            rfj.setPos(fx, 0.0, 0.37)
+            rf_seg = make_cylinder_node("rf_seg", 0.041, 0.031, flen, slices=10, color=skin_col)
+            rf_seg.setMaterial(assets.materials["skin"])
+            rf_seg.reparentTo(rfj)
+            self.right_finger_joints.append(rfj)
+
+        # Index-Fingertip Cursed Focal Anchor (glows crimson right on fingertip during Reversal: Red!)
+        self.crystal_np = self.right_finger_joints[1].attachNewNode("cursed_focus_tip")
+        self.crystal_np.setPos(0.0, 0.0, 0.34)
+        self.fingertip_spark = make_sphere_node("fingertip_cursed_orb", 0.095, 14, 16, color=(0.45, 0.85, 1.0, 0.95))
+        apply_plasma_orb_shader(
+            self.fingertip_spark,
+            (1.0, 0.96, 0.92, 0.95),
+            (0.22, 0.72, 1.0, 0.92),
+            intensity=1.65,
+            turbulence=1.5,
+            additive=True,
+        )
+        self.fingertip_spark.reparentTo(self.crystal_np)
+
+        # Six-Eyes Holographic Cursed Rings around primary hand
+        self.ring_outer = make_ring_disc_node("six_eyes_ring_outer", 0.20, 0.25, slices=28, color=(0.45, 0.85, 1.0, 0.8))
         self.ring_outer.setLightOff(1)
-        self.ring_outer.setPos(0.0, 0.0, 0.92)
-        self.ring_outer.setP(65.0)
+        self.ring_outer.setPos(0.0, -0.05, 0.28)
+        self.ring_outer.setP(68.0)
         self.ring_outer.reparentTo(self.staff_pivot)
 
-        self.ring_inner = make_ring_disc_node("charge_ring_inner", 0.16, 0.20, slices=24, color=(1.0, 1.0, 1.0, 0.9))
+        self.ring_inner = make_ring_disc_node("six_eyes_ring_inner", 0.13, 0.16, slices=24, color=(1.0, 1.0, 1.0, 0.85))
         self.ring_inner.setLightOff(1)
-        self.ring_inner.setPos(0.0, 0.0, 0.92)
+        self.ring_inner.setPos(0.0, -0.05, 0.28)
         self.ring_inner.setR(55.0)
         self.ring_inner.reparentTo(self.staff_pivot)
 
-        # Live GPU PointLight on staff crystal illuminating gauntlets & foreground
-        self.staff_light = PointLight("staff_point_light")
-        self.staff_light.setColor(Vec4(0.9, 0.75, 0.4, 1.0))
+        self.staff_light = PointLight("cursed_hand_light")
+        self.staff_light.setColor(Vec4(0.45, 0.78, 1.0, 1.0))
         self.staff_light.setAttenuation(Vec3(1.0, 0.08, 0.018))
         self.staff_light_np = self.crystal_np.attachNewNode(self.staff_light)
         render_root.setLight(self.staff_light_np)
 
-        # 2. Left Hand: Articulated HD Leather & Gold Spell-Weaving Gauntlet
-        self.hand_pivot = self.rig.attachNewNode("left_gauntlet")
-        self.hand_pivot.setPos(-0.82, 2.15, -0.78)
-        self.hand_pivot.setHpr(-12.0, 18.0, 8.0)
+        # 2. Left Hand: Gojo's Secondary Cursed Hand (Jujutsu High sleeve + 5 articulated fingers)
+        self.hand_pivot = self.rig.attachNewNode("left_sorcerer_hand")
+        self.hand_pivot.setPos(-0.78, 2.18, -0.78)
+        self.hand_pivot.setHpr(-10.0, 18.0, 8.0)
 
-        bracer = make_cylinder_node("bracer", 0.20, 0.16, 0.65, slices=16, color=(0.56, 0.13, 0.17, 1.0))
-        bracer.setMaterial(assets.materials["leather"])
-        bracer.setPos(0.0, 0.0, -0.58)
+        bracer = make_cylinder_node("l_sleeve", 0.20, 0.16, 0.68, slices=16, color=navy_col)
+        bracer.setMaterial(assets.materials["uniform"])
+        bracer.setPos(0.0, 0.0, -0.60)
         bracer.reparentTo(self.hand_pivot)
-        trim = make_cylinder_node("gold_trim", 0.17, 0.17, 0.08, slices=16, color=(0.95, 0.78, 0.30, 1.0))
-        trim.setMaterial(assets.materials["gold"])
-        trim.setPos(0.0, 0.0, 0.02)
+        trim = make_cylinder_node("l_cuff", 0.165, 0.165, 0.06, slices=16, color=(0.14, 0.16, 0.28, 1.0))
+        trim.setMaterial(assets.materials["uniform"])
+        trim.setPos(0.0, 0.0, 0.04)
         trim.reparentTo(self.hand_pivot)
+        l_btn = make_sphere_node("jjk_swirl_btn_l", 0.038, 8, 10, color=btn_gold)
+        l_btn.setMaterial(assets.materials["gold"])
+        l_btn.setPos(0.15, -0.05, -0.06)
+        l_btn.reparentTo(self.hand_pivot)
 
-        palm = make_box_node("palm", 0.34, 0.12, 0.32, color=(0.48, 0.30, 0.18, 1.0))
-        palm.setMaterial(assets.materials["leather"])
-        palm.setPos(0.0, 0.0, 0.06)
+        palm = make_box_node("l_palm", 0.33, 0.11, 0.31, color=skin_col)
+        palm.setMaterial(assets.materials["skin"])
+        palm.setPos(0.0, 0.0, 0.08)
         palm.reparentTo(self.hand_pivot)
 
-        self.palm_sigil = make_ring_disc_node("palm_sigil", 0.07, 0.13, slices=22, color=(1.0, 0.9, 0.5, 0.9))
+        self.palm_sigil = make_ring_disc_node("palm_sigil", 0.07, 0.12, slices=22, color=(0.35, 0.82, 1.0, 0.85))
         self.palm_sigil.setLightOff(1)
         self.palm_sigil.setPos(0.0, -0.08, 0.22)
         self.palm_sigil.setP(90.0)
         self.palm_sigil.reparentTo(self.hand_pivot)
 
-        # 5 Hinged 3D Finger Joints: [thumb, index, middle, ring, pinky]
+        # 5 Hinged 3D Left-Hand Finger Joints: [thumb, index, middle, ring, pinky]
         self.finger_joints: List[NodePath] = []
         self._finger_curls: List[float] = [0.0] * 5
 
         th_j = self.hand_pivot.attachNewNode("finger_thumb")
-        th_j.setPos(0.18, 0.0, 0.16)
+        th_j.setPos(0.18, 0.0, 0.17)
         th_j.setR(-42.0)
-        th_mesh = make_cylinder_node("th_seg", 0.045, 0.036, 0.24, slices=10, color=(0.50, 0.32, 0.20, 1.0))
-        th_mesh.setMaterial(assets.materials["leather"])
-        th_mesh.reparentTo(th_j)
+        l_th_seg = make_cylinder_node("th_seg", 0.044, 0.035, 0.24, slices=10, color=skin_col)
+        l_th_seg.setMaterial(assets.materials["skin"])
+        l_th_seg.reparentTo(th_j)
         self.finger_joints.append(th_j)
 
-        f_specs = [(0.12, 0.29), (0.04, 0.32), (-0.04, 0.30), (-0.12, 0.24)]
+        f_specs = [(0.12, 0.30), (0.04, 0.33), (-0.04, 0.30), (-0.12, 0.24)]
         for idx, (fx, flen) in enumerate(f_specs):
             fj = self.hand_pivot.attachNewNode(f"finger_{idx + 1}")
-            fj.setPos(fx, 0.0, 0.36)
-            fmesh = make_cylinder_node("f_seg", 0.042, 0.032, flen, slices=10, color=(0.50, 0.32, 0.20, 1.0))
-            fmesh.setMaterial(assets.materials["leather"])
-            fmesh.reparentTo(fj)
+            fj.setPos(fx, 0.0, 0.37)
+            lf_seg = make_cylinder_node("f_seg", 0.041, 0.031, flen, slices=10, color=skin_col)
+            lf_seg.setMaterial(assets.materials["skin"])
+            lf_seg.reparentTo(fj)
             self.finger_joints.append(fj)
 
-        # 3. LIVE GROWING 3D CHARGEABLE STAR CORE (inflates between hands during Hold-to-Charge!)
+        # 3. LIVE GROWING CURSED CORE + GOJO RED & BLUE CONVERGENCE ORBS (for Hollow Purple!)
         self.charge_star_pivot = self.rig.attachNewNode("live_charge_star_pivot")
-        self.charge_star_pivot.setPos(0.04, 2.45, -0.08)
+        self.charge_star_pivot.setPos(0.0, 2.85, -0.10)
         self.charge_star_orb = make_sphere_node("live_star_core", 0.42, 22, 28, color=(1.0, 0.95, 0.8, 1.0))
         apply_plasma_orb_shader(
             self.charge_star_orb,
-            core_rgba=(1.0, 0.96, 0.72, 0.98),
-            edge_rgba=(1.0, 0.42, 0.12, 0.92),
-            intensity=2.1,
+            core_rgba=(1.0, 0.96, 0.98, 0.98),
+            edge_rgba=(0.72, 0.16, 1.0, 0.94),
+            intensity=1.8,
             turbulence=1.6,
         )
         self.charge_star_orb.reparentTo(self.charge_star_pivot)
 
-        self.charge_corona_halo = make_sphere_node("live_star_corona", 0.62, 18, 22, color=(1.0, 0.7, 0.3, 0.5))
+        self.charge_corona_halo = make_sphere_node("live_star_corona", 0.62, 18, 22, color=(0.8, 0.4, 1.0, 0.5))
         apply_plasma_orb_shader(
             self.charge_corona_halo,
-            core_rgba=(1.0, 0.82, 0.45, 0.55),
-            edge_rgba=(0.85, 0.25, 1.0, 0.55),
-            intensity=1.6,
+            core_rgba=(0.85, 0.55, 1.0, 0.50),
+            edge_rgba=(0.35, 0.78, 1.0, 0.45),
+            intensity=1.4,
             turbulence=2.4,
             additive=True,
         )
         self.charge_corona_halo.reparentTo(self.charge_star_pivot)
 
-        self.charge_orbit_a = make_ring_disc_node("star_orbit_a", 0.62, 0.74, slices=32, color=(1.0, 0.92, 0.65, 0.85))
-        apply_energy_flow_shader(self.charge_orbit_a, (1.0, 0.92, 0.55, 1.0), (1.0, 0.38, 0.12, 1.0), alpha=0.85, additive=True)
+        self.charge_orbit_a = make_ring_disc_node("star_orbit_a", 0.62, 0.74, slices=32, color=(0.85, 0.45, 1.0, 0.85))
+        apply_energy_flow_shader(self.charge_orbit_a, (0.95, 0.75, 1.0, 1.0), (0.68, 0.14, 1.0, 1.0), alpha=0.85, additive=True)
         self.charge_orbit_a.setP(72.0)
         self.charge_orbit_a.reparentTo(self.charge_star_pivot)
 
-        self.charge_orbit_b = make_ring_disc_node("star_orbit_b", 0.68, 0.78, slices=32, color=(0.55, 0.88, 1.0, 0.75))
-        apply_energy_flow_shader(self.charge_orbit_b, (0.55, 0.92, 1.0, 1.0), (0.95, 0.35, 1.0, 1.0), alpha=0.75, additive=True)
+        self.charge_orbit_b = make_ring_disc_node("star_orbit_b", 0.68, 0.78, slices=32, color=(0.35, 0.82, 1.0, 0.75))
+        apply_energy_flow_shader(self.charge_orbit_b, (0.35, 0.88, 1.0, 1.0), (1.0, 0.18, 0.28, 1.0), alpha=0.75, additive=True)
         self.charge_orbit_b.setR(-58.0)
         self.charge_orbit_b.reparentTo(self.charge_star_pivot)
         self.charge_star_pivot.hide()
+
+        # Dedicated 3D Lapse: Blue (left) & Reversal: Red (right) orbs that collide into Hollow Purple!
+        self.conv_blue_orb = make_sphere_node("gojo_conv_blue", 0.30, 18, 22, color=(0.15, 0.68, 1.0, 0.96))
+        apply_plasma_orb_shader(
+            self.conv_blue_orb,
+            core_rgba=(0.88, 0.98, 1.0, 0.96),
+            edge_rgba=(0.06, 0.48, 1.0, 0.94),
+            intensity=1.65,
+            turbulence=1.7,
+        )
+        self.conv_blue_orb.reparentTo(self.rig)
+        self.conv_blue_orb.hide()
+
+        self.conv_red_orb = make_sphere_node("gojo_conv_red", 0.30, 18, 22, color=(1.0, 0.16, 0.22, 0.96))
+        apply_plasma_orb_shader(
+            self.conv_red_orb,
+            core_rgba=(1.0, 0.92, 0.88, 0.96),
+            edge_rgba=(1.0, 0.08, 0.16, 0.94),
+            intensity=1.75,
+            turbulence=1.7,
+        )
+        self.conv_red_orb.reparentTo(self.rig)
+        self.conv_red_orb.hide()
 
         # 3D Fusion Conduit Beam linking Left Gauntlet to Staff Crystal on 2-hand spells
         self.fusion_beam = make_cylinder_node("fusion_conduit", 0.055, 0.055, 1.0, slices=12, color=(1.0, 1.0, 1.0, 0.88))
@@ -703,14 +758,23 @@ class FirstPersonMageRig3D:
         bob = math.sin(time_sec * 2.8) * 0.03
         thrust_y = math.sin(cast_recoil * math.pi) * 0.42
 
-        self.staff_pivot.setPos(0.88 + sway_x * 0.7, 2.35 + thrust_y, -0.92 + sway_z * 0.6 + bob)
-        self.hand_pivot.setPos(-0.82 + sway_x * 0.8, 2.15 + thrust_y * 0.9, -0.78 + sway_z * 0.7 + bob)
+        is_two_h = bool(active_spell is not None and active_spell.is_two_handed)
+        inward_x = 0.24 if is_two_h else 0.0
+        self.staff_pivot.setPos(0.76 - inward_x + sway_x * 0.7, 2.22 + thrust_y, -0.78 + sway_z * 0.6 + bob)
+        self.hand_pivot.setPos(-0.76 + inward_x + sway_x * 0.8, 2.18 + thrust_y * 0.9, -0.78 + sway_z * 0.7 + bob)
 
-        col = bgr_to_rgba(active_spell.color_bgr) if active_spell else (0.95, 0.84, 0.45, 1.0)
-        self.crystal_np.setColorScale(*col)
-        self.crystal_np.setZ(0.92 + math.sin(time_sec * 5.0) * 0.04)
-        self.crystal_np.setH((time_sec * (75.0 + 280.0 * charge_ratio)) % 360.0)
-        self.staff_light.setColor(Vec4(col[0] * 1.2, col[1] * 1.2, col[2] * 1.2, 1.0))
+        col = bgr_to_rgba(active_spell.color_bgr) if active_spell else (0.35, 0.82, 1.0, 1.0)
+        self.fingertip_spark.setShaderInput("u_time", float(time_sec * 2.0))
+        self.fingertip_spark.setShaderInput("u_core_color", Vec4(1.0, 0.97, 0.95, 0.95))
+        self.fingertip_spark.setShaderInput("u_edge_color", Vec4(col[0], col[1], col[2], 0.92))
+        if active_gesture == GestureType.POINT:
+            tip_sc = 1.45 + charge_ratio * 1.55
+        elif active_gesture == GestureType.L_SIGN:
+            tip_sc = 0.85 + charge_ratio * 0.95
+        else:
+            tip_sc = 0.28 + 0.38 * cast_recoil
+        self.fingertip_spark.setScale(tip_sc)
+        self.staff_light.setColor(Vec4(col[0] * 1.15, col[1] * 1.15, col[2] * 1.15, 1.0))
 
         ring_scale = 0.65 + 0.65 * charge_ratio + 0.35 * cast_recoil
         self.ring_outer.setColorScale(col[0], col[1], col[2], 0.35 + 0.65 * max(charge_ratio, cast_recoil))
@@ -723,10 +787,32 @@ class FirstPersonMageRig3D:
         self.palm_sigil.setColorScale(*col)
         self.palm_sigil.setR((time_sec * 120.0) % 360.0)
 
-        # Smoothly articulate all 5 3D fingers to match the active gesture!
-        target_states = active_spell.hand_diagrams[0] if active_spell else (True, True, True, True, True)
+        # Articulate BOTH Right & Left 3D Sorcerer Hands to match Gojo / JJK Mudras!
+        right_states = active_spell.hand_diagrams[0] if active_spell else (True, True, True, True, True)
+        left_states = (
+            active_spell.hand_diagrams[1]
+            if (active_spell and len(active_spell.hand_diagrams) > 1)
+            else ((True, True, True, True, True) if active_spell is None else right_states)
+        )
         lerp_f = min(1.0, dt * 14.0)
-        for i, is_open in enumerate(target_states):
+        for i, is_open in enumerate(right_states):
+            goal_curl = 0.0 if is_open else 1.0
+            self._right_finger_curls[i] += (goal_curl - self._right_finger_curls[i]) * lerp_f
+            c_val = self._right_finger_curls[i]
+            if i == 0:
+                self.right_finger_joints[0].setR(42.0 - c_val * 58.0)
+                self.right_finger_joints[0].setP(c_val * -35.0)
+            else:
+                self.right_finger_joints[i].setP(c_val * -82.0)
+        # Subtle Taishakuten Mudra finger-cross when performing Gojo's Unlimited Void sign!
+        if active_gesture in (GestureType.PEACE, GestureType.DUAL_PEACE):
+            self.right_finger_joints[1].setR(9.0)
+            self.right_finger_joints[2].setR(-9.0)
+        else:
+            self.right_finger_joints[1].setR(0.0)
+            self.right_finger_joints[2].setR(0.0)
+
+        for i, is_open in enumerate(left_states):
             goal_curl = 0.0 if is_open else 1.0
             self._finger_curls[i] += (goal_curl - self._finger_curls[i]) * lerp_f
             c_val = self._finger_curls[i]
@@ -736,28 +822,75 @@ class FirstPersonMageRig3D:
             else:
                 self.finger_joints[i].setP(c_val * -82.0)
 
-        # Live Growing 3D Chargeable Star Core when charging a Chargeable Spell!
+        # Live Growing Cursed Technique Core + RED & BLUE CONVERGENCE into HOLLOW PURPLE!
+        is_purple_fusion = active_gesture in (
+            GestureType.STAR_PINCH,
+            GestureType.FIRESTORM_FUSION,
+            GestureType.DUAL_SPIDER,
+        )
         if active_spell is not None and active_spell.is_chargeable and charge_ratio > 0.04:
-            self.charge_star_pivot.show()
-            is_overhead = active_spell.gesture == GestureType.SOLAR_SPIRIT
-            star_z = (0.38 if is_overhead else -0.16) + sway_z * 0.50 + math.sin(time_sec * 8.0) * 0.025
-            self.charge_star_pivot.setPos(0.05 + sway_x * 0.60, 3.15, star_z)
+            is_overhead = active_spell.gesture in (GestureType.SOLAR_SPIRIT, GestureType.DUAL_SPIDER)
+            star_z = (0.38 if is_overhead else -0.10) + sway_z * 0.50 + math.sin(time_sec * 8.0) * 0.025
+            center_pt = Vec3(0.0 + sway_x * 0.55, 3.05, star_z)
+            self.charge_star_pivot.setPos(center_pt)
 
-            # Swell cleanly from compact quantum seed (0.22x) to dramatic Star Core (0.92x) without blocking view!
-            star_sc = 0.22 + (charge_ratio ** 0.92) * (0.76 if is_overhead else 0.68)
-            self.charge_star_pivot.setScale(star_sc)
+            if is_purple_fusion:
+                # Phase 1 (0..0.55): Blue (Left) and Red (Right) spiral inward and collide!
+                merge_t = min(1.0, charge_ratio / 0.58)
+                sep = (1.0 - merge_t) * 0.92
+                orbit_ang = time_sec * (5.5 + charge_ratio * 9.0)
+                off_vec = Vec3(math.cos(orbit_ang) * sep, 0.0, math.sin(orbit_ang) * sep * 0.38)
+                if sep > 0.03:
+                    self.conv_blue_orb.show()
+                    self.conv_red_orb.show()
+                    self.conv_blue_orb.setPos(center_pt - off_vec)
+                    self.conv_red_orb.setPos(center_pt + off_vec)
+                    orb_s = 0.62 + 0.45 * (1.0 - merge_t * 0.3)
+                    self.conv_blue_orb.setScale(orb_s)
+                    self.conv_red_orb.setScale(orb_s)
+                    self.conv_blue_orb.setShaderInput("u_time", float(time_sec * 2.2))
+                    self.conv_red_orb.setShaderInput("u_time", float(time_sec * 2.2))
+                else:
+                    self.conv_blue_orb.hide()
+                    self.conv_red_orb.hide()
 
-            edge_c = (max(0.25, col[0]), max(0.15, col[1] * 0.48), min(1.0, col[2] * 0.95), 0.96)
-            core_c = (1.0, 0.92, 0.55, 0.98)
+                # As Blue & Red overlap (charge_ratio >= 0.25), Imaginary Mass Hollow Purple blooms at the collision point!
+                purple_grow = max(0.08, (charge_ratio - 0.15) / 0.85)
+                self.charge_star_pivot.show()
+                self.charge_star_pivot.setScale(0.18 + (purple_grow ** 0.88) * 0.82)
+                core_c = (0.98, 0.90, 1.0, 0.98)
+                edge_c = (0.68, 0.10, 1.0, 0.96)
+            else:
+                self.conv_blue_orb.hide()
+                self.conv_red_orb.hide()
+                self.charge_star_pivot.show()
+                star_sc = 0.20 + (charge_ratio ** 0.92) * (0.76 if is_overhead else 0.66)
+                self.charge_star_pivot.setScale(star_sc)
+                if active_gesture == GestureType.FIST:
+                    # Black Flash: pitch-dark obsidian core with blazing crimson rim!
+                    core_c = (1.0, 0.14, 0.22, 0.98)
+                    edge_c = (0.08, 0.01, 0.03, 0.98)
+                elif active_gesture == GestureType.L_SIGN:
+                    # Lapse Blue: deep cobalt-azure gravitational sphere!
+                    core_c = (0.85, 0.97, 1.0, 0.98)
+                    edge_c = (0.04, 0.44, 1.0, 0.96)
+                elif active_gesture == GestureType.POINT:
+                    # Reversal Red: condensed scarlet-white star!
+                    core_c = (1.0, 0.92, 0.92, 0.98)
+                    edge_c = (1.0, 0.06, 0.16, 0.96)
+                else:
+                    core_c = (1.0, 0.94, 0.72, 0.98)
+                    edge_c = (max(0.22, col[0]), max(0.14, col[1] * 0.55), min(1.0, col[2]), 0.96)
+
             self.charge_star_orb.setShaderInput("u_time", float(time_sec * (1.3 + charge_ratio * 1.8)))
-            self.charge_star_orb.setShaderInput("u_intensity", float(1.15 + charge_ratio * 0.55))
+            self.charge_star_orb.setShaderInput("u_intensity", float(1.18 + charge_ratio * 0.52))
             self.charge_star_orb.setShaderInput("u_core_color", Vec4(*core_c))
             self.charge_star_orb.setShaderInput("u_edge_color", Vec4(*edge_c))
 
             self.charge_corona_halo.setShaderInput("u_time", float(time_sec * 2.1))
-            self.charge_corona_halo.setShaderInput("u_intensity", float(0.65 + charge_ratio * 0.45))
-            self.charge_corona_halo.setShaderInput("u_core_color", Vec4(col[0], col[1], col[2], 0.36))
-            self.charge_corona_halo.setShaderInput("u_edge_color", Vec4(*edge_c[:3], 0.28))
+            self.charge_corona_halo.setShaderInput("u_intensity", float(0.62 + charge_ratio * 0.42))
+            self.charge_corona_halo.setShaderInput("u_core_color", Vec4(col[0], col[1], col[2], 0.34))
+            self.charge_corona_halo.setShaderInput("u_edge_color", Vec4(*edge_c[:3], 0.26))
 
             self.charge_orbit_a.setShaderInput("u_time", float(time_sec))
             self.charge_orbit_b.setShaderInput("u_time", float(time_sec * 1.3))
@@ -766,11 +899,13 @@ class FirstPersonMageRig3D:
             self.staff_light.setColor(Vec4(col[0] * (0.9 + 0.9 * charge_ratio), col[1] * (0.9 + 0.9 * charge_ratio), col[2] * (0.9 + 0.9 * charge_ratio), 1.0))
         else:
             self.charge_star_pivot.hide()
+            self.conv_blue_orb.hide()
+            self.conv_red_orb.hide()
 
-        # Dual-Hand 3D Fusion Conduit
+        # Dual-Hand 3D Cursed Energy Conduit
         if active_spell is not None and active_spell.is_two_handed:
-            p_left = self.hand_pivot.getPos(self.rig) + Vec3(0.0, 0.0, 0.25)
-            p_right = self.staff_pivot.getPos(self.rig) + Vec3(0.0, 0.0, 0.92)
+            p_left = self.hand_pivot.getPos(self.rig) + Vec3(0.0, 0.0, 0.22)
+            p_right = self.staff_pivot.getPos(self.rig) + Vec3(0.0, 0.0, 0.22)
             diff = p_right - p_left
             length = max(0.05, diff.length())
             self.fusion_beam.show()
@@ -861,52 +996,106 @@ class SpellVFXManager3D:
         threshold = 0.42
 
         if g == GestureType.POINT:
-            orb = make_sphere_node("fireball_orb", 1.05 * ps, 18, 24, color=(1.0, 0.72, 0.18, 0.98))
-            apply_plasma_orb_shader(orb, (1.0, 0.96, 0.55, 0.98), (1.0, 0.25, 0.02, 0.95), intensity=1.9 * (0.8 + 0.3 * ps), turbulence=1.6)
+            # Gojo Cursed Technique Reversal: RED (Aka) — Blazing Crimson-Scarlet Repulsion Star & Mach Shockwave!
+            orb = make_sphere_node("reversal_red_orb", 1.02 * ps, 18, 24, color=(1.0, 0.14, 0.22, 0.98))
+            apply_plasma_orb_shader(orb, (1.0, 0.95, 0.95, 0.98), (1.0, 0.05, 0.15, 0.96), intensity=1.75 * (0.8 + 0.25 * ps), turbulence=1.6)
             orb.reparentTo(root)
-            halo = make_sphere_node("fireball_corona", 1.75 * ps, 14, 18, color=(1.0, 0.42, 0.06, 0.55))
-            apply_plasma_orb_shader(halo, (1.0, 0.65, 0.15, 0.52), (0.95, 0.18, 0.02, 0.45), intensity=1.5, turbulence=2.2, additive=True)
+            halo = make_sphere_node("red_corona", 1.68 * ps, 14, 18, color=(1.0, 0.12, 0.24, 0.50))
+            apply_plasma_orb_shader(halo, (1.0, 0.35, 0.42, 0.48), (0.95, 0.02, 0.12, 0.42), intensity=1.35, turbulence=2.2, additive=True)
             halo.reparentTo(orb)
-            ring = make_ring_disc_node("blast_ring", 0.55, 1.05, 32, color=(1.0, 0.62, 0.14, 0.9))
-            apply_energy_flow_shader(ring, (1.0, 0.92, 0.45, 1.0), (1.0, 0.28, 0.04, 1.0), alpha=0.92, additive=True)
+            ring = make_ring_disc_node("red_mach_ring", 0.55, 1.08, 32, color=(1.0, 0.18, 0.28, 0.92))
+            apply_energy_flow_shader(ring, (1.0, 0.92, 0.92, 1.0), (1.0, 0.06, 0.18, 1.0), alpha=0.92, additive=True)
             ring.reparentTo(root)
             ring.hide()
             subs = [orb, ring, halo]
 
-        elif g in (GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
-            # SUPERNOVA STAR & SOLAR SPIRIT SUN: Boiling Stellar Plasma Star + Dual Accretion Corona + Implosion/Nova Dome!
-            threshold = 0.46
-            star_rad = (2.15 if g == GestureType.STAR_PINCH else 3.25) * ps
-            edge_col = (0.92, 0.28, 1.0, 0.96) if g == GestureType.STAR_PINCH else (1.0, 0.48, 0.12, 0.96)
-            star = make_sphere_node("supernova_star", star_rad, 24, 30, color=(1.0, 0.96, 0.82, 1.0))
-            apply_plasma_orb_shader(star, (1.0, 0.98, 0.78, 1.0), edge_col, intensity=2.45, turbulence=1.9)
+        elif g in (GestureType.STAR_PINCH, GestureType.FIRESTORM_FUSION):
+            # Gojo HOLLOW TECHNIQUE: PURPLE & 200% HOLLOW PURPLE — Imaginary Mass Erasure Sphere ploughing down Shibuya!
+            threshold = 0.24
+            p_rad = (2.35 if g == GestureType.STAR_PINCH else 3.10) * min(1.65, ps)
+            core_p = make_sphere_node("hollow_purple_core", p_rad, 24, 30, color=(0.78, 0.18, 1.0, 0.98))
+            apply_plasma_orb_shader(
+                core_p,
+                (1.0, 0.94, 1.0, 0.98),
+                (0.62, 0.06, 1.0, 0.96),
+                intensity=1.75,
+                turbulence=2.1,
+            )
+            core_p.reparentTo(root)
+
+            sheath = make_sphere_node("purple_corona", p_rad * 1.42, 18, 22, color=(0.75, 0.25, 1.0, 0.45))
+            apply_plasma_orb_shader(
+                sheath,
+                (0.92, 0.55, 1.0, 0.42),
+                (0.28, 0.65, 1.0, 0.38),
+                intensity=1.25,
+                turbulence=2.6,
+                additive=True,
+            )
+            sheath.reparentTo(core_p)
+
+            ring_red = make_ring_disc_node("purple_ring_red", p_rad * 1.08, p_rad * 1.55, 36, color=(1.0, 0.18, 0.35, 0.85))
+            apply_energy_flow_shader(ring_red, (1.0, 0.65, 0.85, 1.0), (1.0, 0.08, 0.28, 1.0), alpha=0.82, additive=True)
+            ring_red.setP(32.0)
+            ring_red.reparentTo(core_p)
+
+            ring_blue = make_ring_disc_node("purple_ring_blue", p_rad * 1.15, p_rad * 1.65, 36, color=(0.20, 0.72, 1.0, 0.85))
+            apply_energy_flow_shader(ring_blue, (0.75, 0.95, 1.0, 1.0), (0.12, 0.52, 1.0, 1.0), alpha=0.82, additive=True)
+            ring_blue.setR(-36.0)
+            ring_blue.reparentTo(core_p)
+            subs = [core_p, sheath, ring_red, ring_blue]
+
+        elif g == GestureType.SOLAR_SPIRIT:
+            # Sukuna DIVINE FLAME: OPEN (FUGA) — Thermobaric Cursed Fire Arrow & Incineration Column!
+            threshold = 0.44
+            star_rad = 2.85 * min(1.55, ps)
+            edge_col = (1.0, 0.36, 0.06, 0.96)
+            star = make_sphere_node("fuga_fire_core", star_rad, 22, 28, color=(1.0, 0.95, 0.75, 1.0))
+            apply_plasma_orb_shader(star, (1.0, 0.98, 0.78, 1.0), edge_col, intensity=1.9, turbulence=1.9)
             star.reparentTo(root)
-
-            corona = make_sphere_node("stellar_corona", star_rad * 1.48, 18, 22, color=(1.0, 0.75, 0.35, 0.55))
-            apply_plasma_orb_shader(corona, (1.0, 0.88, 0.45, 0.55), (0.42, 0.88, 1.0, 0.55), intensity=1.8, turbulence=2.6, additive=True)
+            corona = make_sphere_node("fuga_corona", star_rad * 1.4, 18, 22, color=(1.0, 0.65, 0.25, 0.45))
+            apply_plasma_orb_shader(corona, (1.0, 0.88, 0.45, 0.45), (1.0, 0.22, 0.04, 0.42), intensity=1.35, turbulence=2.4, additive=True)
             corona.reparentTo(star)
-
-            flare_ring = make_ring_disc_node("flare_ring", star_rad * 1.15, star_rad * 1.85, 36, color=(1.0, 0.85, 0.4, 0.85))
-            apply_energy_flow_shader(flare_ring, (1.0, 0.95, 0.65, 1.0), edge_col, alpha=0.88, additive=True)
-            flare_ring.setP(22.0)
+            flare_ring = make_ring_disc_node("fuga_ring", star_rad * 1.1, star_rad * 1.75, 34, color=(1.0, 0.8, 0.3, 0.85))
+            apply_energy_flow_shader(flare_ring, (1.0, 0.95, 0.65, 1.0), edge_col, alpha=0.85, additive=True)
             flare_ring.reparentTo(star)
-
-            nova_dome = make_sphere_node("supernova_shock_dome", 1.4, 22, 28, color=(1.0, 0.9, 0.6, 0.85))
-            apply_plasma_orb_shader(nova_dome, (1.0, 0.98, 0.85, 0.85), edge_col, intensity=2.6, turbulence=2.2, additive=True)
+            nova_dome = make_sphere_node("fuga_pillar", 1.4, 20, 26, color=(1.0, 0.85, 0.5, 0.78))
+            apply_plasma_orb_shader(nova_dome, (1.0, 0.95, 0.72, 0.72), edge_col, intensity=1.55, turbulence=2.2, additive=True)
             nova_dome.reparentTo(root)
             nova_dome.hide()
-
-            shock_wave = make_ring_disc_node("supernova_ground_wave", 0.65, 1.05, 36, color=(1.0, 0.9, 0.5, 0.95))
-            apply_energy_flow_shader(shock_wave, (1.0, 0.96, 0.75, 1.0), (0.45, 0.90, 1.0, 1.0), alpha=0.95, additive=True)
+            shock_wave = make_ring_disc_node("fuga_wave", 0.65, 1.05, 36, color=(1.0, 0.85, 0.4, 0.92))
+            apply_energy_flow_shader(shock_wave, (1.0, 0.96, 0.75, 1.0), edge_col, alpha=0.92, additive=True)
             shock_wave.reparentTo(root)
             shock_wave.hide()
             subs = [star, corona, flare_ring, nova_dome, shock_wave]
 
         elif g == GestureType.L_SIGN:
-            beam = make_cylinder_node("solar_beam", 0.62 * ps, 0.62 * ps, 1.0, slices=18, color=(1.0, 0.92, 0.35, 0.92))
-            apply_energy_flow_shader(beam, (1.0, 0.98, 0.75, 1.0), (1.0, 0.58, 0.12, 1.0), alpha=0.95, additive=True)
-            beam.reparentTo(root)
-            subs = [beam]
+            # Gojo Cursed Technique Lapse: BLUE (Ao) — Hovering Azure Gravitational Implosion Sphere!
+            threshold = 0.86
+            b_rad = 1.95 * min(1.6, ps)
+            core_b = make_sphere_node("lapse_blue_core", b_rad, 20, 24, color=(0.06, 0.48, 1.0, 0.98))
+            apply_plasma_orb_shader(
+                core_b,
+                (0.88, 0.98, 1.0, 0.96),
+                (0.03, 0.36, 0.98, 0.96),
+                intensity=1.65,
+                turbulence=1.9,
+            )
+            core_b.setPos(target_pos + Vec3(0, 0, 2.8))
+            core_b.reparentTo(root)
+
+            lens_a = make_ring_disc_node("blue_lens_a", b_rad * 1.15, b_rad * 2.25, 32, color=(0.22, 0.78, 1.0, 0.85))
+            apply_energy_flow_shader(lens_a, (0.85, 0.98, 1.0, 1.0), (0.06, 0.52, 1.0, 1.0), alpha=0.84, additive=True)
+            lens_a.setPos(target_pos + Vec3(0, 0, 2.8))
+            lens_a.setP(28.0)
+            lens_a.reparentTo(root)
+
+            lens_b = make_ring_disc_node("blue_lens_b", b_rad * 1.25, b_rad * 2.45, 32, color=(0.55, 0.92, 1.0, 0.75))
+            apply_energy_flow_shader(lens_b, (0.95, 1.0, 1.0, 1.0), (0.18, 0.68, 1.0, 1.0), alpha=0.74, additive=True)
+            lens_b.setPos(target_pos + Vec3(0, 0, 2.8))
+            lens_b.setR(-34.0)
+            lens_b.reparentTo(root)
+            subs = [core_b, lens_a, lens_b]
 
         elif g in (GestureType.PEACE, GestureType.DUAL_PEACE):
             # Live per-frame fractal electricity is synthesized in `update()` via `self.electricity`!
@@ -958,20 +1147,19 @@ class SpellVFXManager3D:
                 cloud.reparentTo(root)
                 subs.append(cloud)
 
-        elif g in (GestureType.THREE_FINGERS, GestureType.FIRESTORM_FUSION):
-            is_fire = g == GestureType.FIRESTORM_FUSION
-            ca = (1.0, 0.92, 0.42, 1.0) if is_fire else (0.78, 0.98, 0.92, 1.0)
-            cb = (1.0, 0.26, 0.04, 1.0) if is_fire else (0.32, 0.78, 0.88, 1.0)
-            funnel = make_cylinder_node("cyclone_funnel", 1.35, 5.6 if is_fire else 4.2, 17.0 if is_fire else 13.5, slices=24, capped=False)
+        elif g == GestureType.THREE_FINGERS:
+            ca = (0.85, 0.96, 1.0, 1.0)
+            cb = (0.38, 0.62, 1.0, 1.0)
+            funnel = make_cylinder_node("speech_funnel", 1.35, 4.4, 13.5, slices=24, capped=False)
             apply_energy_flow_shader(funnel, ca, cb, alpha=0.82, additive=True)
             funnel.reparentTo(root)
             subs.append(funnel)
             for k in range(8):
                 frac = k / 7.0
-                rad = 1.5 + frac * (5.6 if is_fire else 4.1)
+                rad = 1.5 + frac * 4.2
                 rg = make_ring_disc_node(f"vortex_{k}", rad * 0.76, rad, 24)
                 apply_energy_flow_shader(rg, ca, cb, alpha=0.72, additive=True)
-                rg.setPos(0.0, 0.0, frac * (16.5 if is_fire else 13.0))
+                rg.setPos(0.0, 0.0, frac * 13.0)
                 rg.reparentTo(root)
                 subs.append(rg)
 
@@ -1042,10 +1230,10 @@ class SpellVFXManager3D:
             subs = [core, r1, r2]
 
         elif g == GestureType.DUAL_PALM:
-            wave = make_cylinder_node("tidal_crest", 3.2, 1.4, 28.0, slices=20, capped=False)
+            wave = make_cylinder_node("shrine_slash_wall", 3.4, 1.8, 28.0, slices=20, capped=False)
             wave.setR(90.0)
             wave.setX(14.0)
-            apply_energy_flow_shader(wave, (0.85, 0.98, 1.0, 1.0), (0.08, 0.54, 0.96, 1.0), alpha=0.84, additive=True)
+            apply_energy_flow_shader(wave, (1.0, 0.92, 0.92, 1.0), (0.92, 0.04, 0.14, 1.0), alpha=0.84, additive=True)
             wave.reparentTo(root)
             subs = [wave]
 
@@ -1115,86 +1303,107 @@ class SpellVFXManager3D:
                 sp.on_impact()
 
             if g == GestureType.POINT:
+                # Reversal: Red — blazing scarlet star streaks from index fingertip & explodes in crimson Mach wave!
                 orb, ring, halo = sp.sub_nodes[0], sp.sub_nodes[1], sp.sub_nodes[2]
-                if p < 0.42:
-                    ft = p / 0.42
-                    pos = sp.start_pos + (sp.target_pos - sp.start_pos) * ft
-                    pos.z += math.sin(ft * math.pi) * (4.5 + ps * 1.2) + 1.2
+                if p < 0.40:
+                    ft = p / 0.40
+                    pos = sp.start_pos + (sp.target_pos + Vec3(0, 0, 1.8) - sp.start_pos) * ft
                     orb.setPos(pos)
                     if self.rng.random() < 0.75:
-                        self.particles.emit_burst(pos, (1.0, 0.58, 0.14, 0.85), count=2, speed=3.5, start_scale=0.9 * ps, end_scale=2.2 * ps, life_range=(0.18, 0.36), upward_bias=1.8)
-                    light_sources.append((pos, sp.color_rgba, 2.4 * ps))
+                        self.particles.emit_burst(pos, (1.0, 0.14, 0.24, 0.85), count=2, speed=4.0, start_scale=0.85 * ps, end_scale=2.0 * ps, life_range=(0.16, 0.32), upward_bias=1.0)
+                    light_sources.append((pos, (1.0, 0.14, 0.25, 1.0), 2.8 * ps))
                 else:
-                    if not ring.isHidden() is False:
-                        pass
                     if not orb.isHidden():
                         orb.hide()
                         ring.show()
-                        self.particles.emit_burst(sp.target_pos + Vec3(0, 0, 1.0), (1.0, 0.65, 0.18, 0.95), count=int(22 * ps), speed=13.0 * ps, start_scale=1.5 * ps, end_scale=4.2 * ps)
-                    et = (p - 0.42) / 0.58
-                    ring.setPos(sp.target_pos + Vec3(0, 0, 0.45))
-                    ring.setScale((1.2 + et * 10.5) * ps)
+                        self.particles.emit_burst(sp.target_pos + Vec3(0, 0, 1.4), (1.0, 0.18, 0.28, 0.95), count=int(24 * ps), speed=16.0 * ps, start_scale=1.6 * ps, end_scale=4.6 * ps)
+                    et = (p - 0.40) / 0.60
+                    ring.setPos(sp.target_pos + Vec3(0, 0, 0.55))
+                    ring.setScale((1.5 + et * 13.5) * ps)
                     ring.setShaderInput("u_alpha", float(max(0.0, 1.0 - et)))
-                    light_sources.append((sp.target_pos + Vec3(0, 0, 2.5), sp.color_rgba, 3.6 * ps * (1.0 - et)))
+                    light_sources.append((sp.target_pos + Vec3(0, 0, 2.5), (1.0, 0.15, 0.26, 1.0), 3.8 * ps * (1.0 - et)))
 
-            elif g in (GestureType.STAR_PINCH, GestureType.SOLAR_SPIRIT):
+            elif g in (GestureType.STAR_PINCH, GestureType.FIRESTORM_FUSION):
+                # HOLLOW TECHNIQUE: PURPLE & 200% HOLLOW PURPLE — Imaginary Mass Sphere ploughing down the avenue!
+                core_p, sheath, ring_red, ring_blue = sp.sub_nodes
+                end_far = Vec3(sp.target_pos.x, 122.0, sp.target_pos.z + 3.0)
+                cur_pos = sp.start_pos + (end_far - sp.start_pos) * (p ** 0.85)
+                cur_pos.z = max(cur_pos.z, sp.target_pos.z + 2.8)
+                core_p.setPos(cur_pos)
+                sp.current_pos = Vec3(cur_pos)
+                ring_red.setH((time_sec * 320.0) % 360.0)
+                ring_blue.setH((time_sec * -360.0) % 360.0)
+                fade = 1.0 if p < 0.85 else (1.0 - p) / 0.15
+                core_p.setScale(max(0.1, fade))
+
+                # Crackling Imaginary-Mass Violet-White fractal lightning snapping off Hollow Purple!
+                frame_bolts.extend(
+                    self.electricity.generate_spherical_cage_arcs(
+                        cur_pos,
+                        radius=3.8 * min(1.6, ps) * fade,
+                        arc_count=7 + int(ps * 2),
+                        core_rgba=(1.0, 0.96, 1.0, 0.96 * fade),
+                        halo_rgba=(0.78, 0.14, 1.0, 0.92 * fade),
+                    )
+                )
+                frame_bolts.extend(
+                    self.electricity.generate_ground_lichtenberg_burst(
+                        Vec3(cur_pos.x, cur_pos.y, cur_pos.z - 2.4),
+                        radius=5.2 * min(1.5, ps),
+                        spokes=5,
+                        core_rgba=(1.0, 0.95, 1.0, 0.90 * fade),
+                        halo_rgba=(0.72, 0.14, 1.0, 0.86 * fade),
+                    )
+                )
+                if self.rng.random() < 0.85:
+                    self.particles.emit_burst(cur_pos, (0.82, 0.25, 1.0, 0.85), count=3, speed=8.5, start_scale=1.8 * ps, end_scale=4.2 * ps, life_range=(0.20, 0.42))
+                light_sources.append((cur_pos, (0.82, 0.28, 1.0, 1.0), 4.2 * fade))
+
+            elif g == GestureType.SOLAR_SPIRIT:
                 star, corona, flare_ring, nova_dome, shock_wave = sp.sub_nodes
                 if p < 0.36:
-                    # Stage 1: Blazing Star / Spirit Sun travels to target
                     ft = p / 0.36
-                    origin = sp.start_pos + (Vec3(0, 4.0, 18.0) if g == GestureType.SOLAR_SPIRIT else Vec3(0, 0, 0))
-                    pos = origin + (sp.target_pos + Vec3(0, 0, 3.2) - origin) * ft
-                    if g == GestureType.STAR_PINCH:
-                        pos.z += math.sin(ft * math.pi) * 7.5
+                    origin = sp.start_pos + Vec3(0, 2.0, 14.0)
+                    pos = origin + (sp.target_pos + Vec3(0, 0, 3.0) - origin) * ft
                     star.setPos(pos)
                     flare_ring.setH((time_sec * 240.0) % 360.0)
-                    if self.rng.random() < 0.85:
-                        self.particles.emit_burst(pos, (1.0, 0.85, 0.42, 0.9), count=3, speed=6.5, start_scale=1.6 * ps, end_scale=3.8 * ps, life_range=(0.22, 0.45))
-                    light_sources.append((pos, (1.0, 0.9, 0.65, 1.0), 4.2 * ps))
-                elif p < 0.46:
-                    # Stage 2: Gravitational Stellar Core Implosion!
-                    it = (p - 0.36) / 0.10
-                    collapse = max(0.12, 1.0 - it * 0.88)
-                    star.setPos(sp.target_pos + Vec3(0, 0, 3.2))
-                    star.setScale(collapse)
-                    light_sources.append((sp.target_pos + Vec3(0, 0, 3.2), (1.0, 0.95, 0.85, 1.0), 5.0 * ps))
+                    light_sources.append((pos, (1.0, 0.82, 0.45, 1.0), 4.0 * ps))
                 else:
-                    # Stage 3: Blinding SUPERNOVA STAR / SOLAR SPIRIT Detonation!
                     if not star.isHidden():
                         star.hide()
                         nova_dome.show()
                         shock_wave.show()
-                        self.particles.emit_burst(
-                            sp.target_pos + Vec3(0, 0, 2.5),
-                            (1.0, 0.88, 0.48, 1.0),
-                            count=int(46 * min(2.2, ps)),
-                            speed=22.0 * ps,
-                            start_scale=2.4 * ps,
-                            end_scale=6.5 * ps,
-                            life_range=(0.45, 1.05),
-                        )
-                    et = (p - 0.46) / 0.54
+                        self.particles.emit_burst(sp.target_pos + Vec3(0, 0, 2.5), (1.0, 0.78, 0.32, 1.0), count=int(42 * min(2.0, ps)), speed=20.0 * ps, start_scale=2.2 * ps, end_scale=6.0 * ps)
+                    et = (p - 0.36) / 0.64
                     fade = max(0.0, 1.0 - et)
                     nova_dome.setPos(sp.target_pos + Vec3(0, 0, 2.0))
-                    nova_dome.setScale((1.8 + (et ** 0.55) * 8.5) * min(1.55, ps))
+                    nova_dome.setScale((1.8 + (et ** 0.55) * 7.5) * min(1.5, ps), (1.8 + (et ** 0.55) * 7.5) * min(1.5, ps), (3.5 + et * 18.0))
                     nova_dome.setShaderInput("u_intensity", float(1.45 * fade))
-                    nova_dome.setShaderInput("u_core_color", Vec4(1.0, 0.92, 0.58, 0.58 * fade))
                     shock_wave.setPos(sp.target_pos + Vec3(0, 0, 0.6))
                     shock_wave.setScale((2.2 + et * 16.5) * min(1.65, ps))
                     shock_wave.setShaderInput("u_alpha", float(0.92 * fade))
-                    light_sources.append((sp.target_pos + Vec3(0, 0, 5.0), (1.0, 0.9, 0.65, 1.0), 3.4 * fade))
+                    light_sources.append((sp.target_pos + Vec3(0, 0, 5.0), (1.0, 0.82, 0.45, 1.0), 3.6 * fade))
 
             elif g == GestureType.L_SIGN:
-                beam = sp.sub_nodes[0]
-                end_p = Vec3(sp.target_pos.x, 122.0, sp.target_pos.z + 1.8)
-                diff = end_p - sp.start_pos
-                beam.setPos(sp.start_pos)
-                beam.lookAt(end_p)
-                beam.setP(beam.getP() - 90.0)
-                fade = math.sin(p * math.pi)
-                beam.setScale(max(0.1, fade * 1.45 * ps), max(0.1, fade * 1.45 * ps), max(1.0, diff.length()))
-                beam.setShaderInput("u_alpha", float(fade))
-                light_sources.append((sp.target_pos + Vec3(0, 0, 2.5), sp.color_rgba, 3.0 * ps * fade))
+                # Lapse: Blue — spinning azure negative-space orb pulling debris & curses inward!
+                core_b, lens_a, lens_b = sp.sub_nodes
+                collapse = 1.0 if p < 0.86 else max(0.08, (1.0 - p) / 0.14)
+                bob_z = math.sin(time_sec * 7.0) * 0.3
+                b_center = sp.target_pos + Vec3(0, 0, 2.8 + bob_z)
+                sp.current_pos = Vec3(b_center)
+                core_b.setPos(b_center)
+                lens_a.setPos(b_center)
+                lens_b.setPos(b_center)
+                core_b.setScale(collapse)
+                lens_a.setScale(collapse)
+                lens_b.setScale(collapse)
+                lens_a.setH((time_sec * 280.0) % 360.0)
+                lens_b.setH((time_sec * -240.0) % 360.0)
+                if p < 0.86 and self.rng.random() < 0.78:
+                    ang = self.rng.uniform(0.0, 2.0 * math.pi)
+                    rim_pt = b_center + Vec3(math.cos(ang) * 8.5 * ps, math.sin(ang) * 8.5 * ps, self.rng.uniform(-1.5, 1.5))
+                    self.particles.emit_burst(rim_pt, (0.18, 0.72, 1.0, 0.85), count=1, speed=1.8, start_scale=1.3, end_scale=0.25, upward_bias=0.0)
+                light_sources.append((b_center, (0.15, 0.68, 1.0, 1.0), 3.4 * ps * collapse))
 
             elif g in (GestureType.PEACE, GestureType.DUAL_PEACE):
                 # Re-synthesize live flickering fractal midpoint-displacement electricity EVERY frame!
@@ -1317,7 +1526,7 @@ class SpellVFXManager3D:
                     cloud.setShaderInput("u_intensity", float(1.25 * fade))
                 light_sources.append((sp.target_pos + Vec3(0, 0, 3.0), (0.35, 1.0, 0.42, 1.0), 2.2 * fade))
 
-            elif g in (GestureType.THREE_FINGERS, GestureType.FIRESTORM_FUSION):
+            elif g == GestureType.THREE_FINGERS:
                 cur_y = sp.target_pos.y + p * 18.0
                 sp.root_np.setPos(sp.target_pos.x, cur_y, sp.target_pos.z)
                 fade = math.sin(min(1.0, p * 1.05) * math.pi) if p > 0.72 else 1.0
@@ -1327,9 +1536,6 @@ class SpellVFXManager3D:
                     rg.setH((time_sec * 380.0 + idx * 32.0) % 360.0)
                     rg.setX(math.sin(time_sec * 10.0 + idx * 0.6) * 0.7)
                     rg.setShaderInput("u_alpha", float(0.72 * fade))
-                if self.rng.random() < 0.65:
-                    p_col = (1.0, 0.55, 0.14, 0.85) if g == GestureType.FIRESTORM_FUSION else (0.75, 0.98, 0.9, 0.7)
-                    self.particles.emit_burst(Vec3(sp.target_pos.x, cur_y, sp.target_pos.z + 2.0), p_col, count=2, speed=8.0, upward_bias=9.0)
                 light_sources.append((Vec3(sp.target_pos.x, cur_y, sp.target_pos.z + 4.0), sp.color_rgba, 2.8))
 
             elif g == GestureType.SHAKA:
@@ -1354,24 +1560,67 @@ class SpellVFXManager3D:
                 ring.setScale(2.0 + p * 11.0)
                 ring.setShaderInput("u_alpha", float(1.0 - p))
 
-            elif g in (GestureType.FIST, GestureType.DUAL_FIST):
+            elif g == GestureType.FIST:
+                # JJK BLACK FLASH (Kokusen)! Pitch-black spatial core + blazing crimson-black 3D fractal lightning!
+                boulder, blast = sp.sub_nodes[0], sp.sub_nodes[1]
+                if p < 0.36:
+                    ft = p / 0.36
+                    cur_p = sp.start_pos + (sp.target_pos + Vec3(0, 0, 2.0) - sp.start_pos) * ft
+                    boulder.setPos(cur_p)
+                    boulder.setShaderInput("u_core_color", Vec4(1.0, 0.12, 0.22, 0.98))
+                    boulder.setShaderInput("u_edge_color", Vec4(0.05, 0.0, 0.02, 0.98))
+                    frame_bolts.extend(
+                        self.electricity.generate_spherical_cage_arcs(
+                            cur_p,
+                            radius=2.2 * ps,
+                            arc_count=5,
+                            core_rgba=(0.02, 0.0, 0.02, 0.98),
+                            halo_rgba=(1.0, 0.05, 0.14, 0.96),
+                        )
+                    )
+                else:
+                    if not boulder.isHidden():
+                        boulder.hide()
+                        blast.show()
+                    et = (p - 0.36) / 0.64
+                    fade_bf = max(0.05, 1.0 - et)
+                    blast.setPos(sp.target_pos + Vec3(0, 0, 1.2))
+                    blast.setScale((1.4 + et * 8.5) * min(1.5, ps))
+                    blast.setShaderInput("u_core_color", Vec4(1.0, 0.10, 0.20, 0.65 * fade_bf))
+                    blast.setShaderInput("u_edge_color", Vec4(0.04, 0.0, 0.02, 0.72 * fade_bf))
+                    blast.setShaderInput("u_intensity", float(1.55 * fade_bf))
+                    # Towering Black-Flash pitch-black & crimson lightning bolts tearing through space!
+                    bf_center = sp.target_pos + Vec3(0, 0, 2.2)
+                    for b_i in range(6):
+                        ang_b = (b_i / 6.0) * 2.0 * math.pi + self.rng.uniform(-0.3, 0.3)
+                        reach = (9.5 + et * 11.0) * min(1.5, ps)
+                        end_bf = bf_center + Vec3(math.cos(ang_b) * reach, math.sin(ang_b) * reach * 0.6, self.rng.uniform(2.0, 14.0))
+                        frame_bolts.extend(
+                            self.electricity.generate_fractal_arc(
+                                bf_center,
+                                end_bf,
+                                generations=4,
+                                chaos=0.22,
+                                branch_prob=0.65,
+                                base_width=0.26 * min(1.5, ps),
+                                core_rgba=(0.02, 0.0, 0.02, 0.98 * fade_bf),
+                                halo_rgba=(1.0, 0.05, 0.14, 0.96 * fade_bf),
+                            )
+                        )
+                light_sources.append((sp.target_pos + Vec3(0, 0, 4.0), (1.0, 0.08, 0.18, 1.0), 3.8 * ps * (1.0 - p * 0.5)))
+
+            elif g == GestureType.DUAL_FIST:
                 pairs = len(sp.sub_nodes) // 2
                 for k in range(pairs):
                     boulder = sp.sub_nodes[k * 2]
                     blast = sp.sub_nodes[k * 2 + 1]
-                    tgt = (
-                        sp.target_pos
-                        if pairs == 1
-                        else Vec3(-12.0 + k * 4.8, 28.0 + (k % 3) * 22.0, sp.target_pos.z)
-                    )
+                    tgt = Vec3(-12.0 + k * 4.8, 28.0 + (k % 3) * 22.0, sp.target_pos.z)
                     sky_start = tgt + Vec3(-9.0, 8.0, 36.0)
                     if p < 0.42:
                         ft = p / 0.42
                         cur_p = sky_start + (tgt - sky_start) * ft
                         boulder.setPos(cur_p)
                         boulder.setHpr(time_sec * 220, time_sec * 180, 0)
-                        if self.rng.random() < 0.6:
-                            self.particles.emit_burst(cur_p, (1.0, 0.55, 0.14, 0.85), count=2, speed=4.0, start_scale=1.4 * ps, end_scale=3.2 * ps, life_range=(0.2, 0.4))
                     else:
                         if not boulder.isHidden():
                             boulder.hide()
@@ -1380,7 +1629,7 @@ class SpellVFXManager3D:
                         et = (p - 0.42) / 0.58
                         blast.setPos(tgt + Vec3(0, 0, 0.5))
                         blast.setScale((1.5 + et * 12.0) * ps)
-                        blast.setShaderInput("u_intensity", float(2.2 * (1.0 - et)))
+                        blast.setShaderInput("u_intensity", float(1.7 * (1.0 - et)))
                 light_sources.append((sp.target_pos + Vec3(0, 0, 4.0), sp.color_rgba, 3.8 * ps))
 
             elif g in (GestureType.HORNS, GestureType.DUAL_HORNS):
@@ -1412,12 +1661,28 @@ class SpellVFXManager3D:
                 light_sources.append((sp.target_pos + Vec3(0, 0, 3.0), sp.color_rgba, 3.2 * ps))
 
             elif g == GestureType.DUAL_PALM:
+                # Sukuna's Domain Expansion: MALEVOLENT SHRINE — relentless Cleave & Dismantle slashes across the avenue!
                 wave = sp.sub_nodes[0]
                 wy = 10.0 + p * 95.0
                 wave.setPos(-14.0, wy, sp.target_pos.z + 2.2)
-                if self.rng.random() < 0.8:
-                    self.particles.emit_burst(Vec3(self.rng.uniform(-12, 12), wy, sp.target_pos.z + 4.5), (0.85, 0.98, 1.0, 0.85), count=3, speed=7.0, start_scale=1.6, end_scale=3.5)
-                light_sources.append((Vec3(0, wy, 4.0), sp.color_rgba, 2.6))
+                for _ in range(4):
+                    sx_a = self.rng.uniform(-11.0, 11.0)
+                    sy_a = wy + self.rng.uniform(-8.0, 8.0)
+                    sz_a = sp.target_pos.z + self.rng.uniform(0.5, 6.5)
+                    slash_dir = Vec3(self.rng.uniform(-5.5, 5.5), self.rng.uniform(-2.0, 2.0), self.rng.uniform(-3.5, 3.5))
+                    frame_bolts.extend(
+                        self.electricity.generate_fractal_arc(
+                            Vec3(sx_a, sy_a, sz_a) - slash_dir,
+                            Vec3(sx_a, sy_a, sz_a) + slash_dir,
+                            generations=2,
+                            chaos=0.05,
+                            branch_prob=0.0,
+                            base_width=0.22,
+                            core_rgba=(1.0, 0.96, 0.96, 0.95),
+                            halo_rgba=(1.0, 0.06, 0.18, 0.90),
+                        )
+                    )
+                light_sources.append((Vec3(0, wy, 4.0), (1.0, 0.12, 0.20, 1.0), 3.2))
 
             elif g == GestureType.DUAL_SPIDER:
                 b1, b2, nova = sp.sub_nodes[0], sp.sub_nodes[1], sp.sub_nodes[2]

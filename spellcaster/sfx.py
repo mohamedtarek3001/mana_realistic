@@ -34,13 +34,39 @@ class SpellSoundBank:
         sr = 22050
         rng = np.random.default_rng(1337)
 
-        # Fireball: sweeping low roar + filtered noise burst
-        t = np.linspace(0, 0.38, int(sr * 0.38), endpoint=False)
-        env = np.exp(-t * 6.5)
-        freq = np.linspace(260.0, 75.0, t.size)
-        sweep = np.sin(2 * np.pi * np.cumsum(freq) / sr)
-        noise = rng.uniform(-1.0, 1.0, t.size)
-        self._sounds[GestureType.POINT.value] = self._make_sound((0.6 * sweep + 0.5 * noise) * env, 0.32)
+        # Lapse: Blue (L_SIGN): deep spatial suction bass sweep + resonant gravity hum
+        t_bl = np.linspace(0, 0.52, int(sr * 0.52), endpoint=False)
+        env_bl = np.sin(np.pi * (t_bl / 0.52)) ** 0.75
+        suction = np.sin(2 * np.pi * np.cumsum(np.linspace(68.0, 235.0, t_bl.size)) / sr)
+        sub_hum = 0.55 * np.sin(2 * np.pi * 82.0 * t_bl)
+        self._sounds[GestureType.L_SIGN.value] = self._make_sound((suction + sub_hum) * env_bl, 0.36)
+
+        # Reversal: Red (POINT): condensed high-pitch charge ping -> explosive Mach shockwave boom!
+        t = np.linspace(0, 0.44, int(sr * 0.44), endpoint=False)
+        ping = np.sin(2 * np.pi * 1680.0 * t) * np.exp(-t * 28.0) * 0.7
+        boom = (
+            0.75 * np.sin(2 * np.pi * np.cumsum(np.linspace(320.0, 48.0, t.size)) / sr)
+            + 0.55 * rng.uniform(-1.0, 1.0, t.size)
+        ) * np.exp(-np.maximum(0.0, t - 0.04) * 6.2)
+        self._sounds[GestureType.POINT.value] = self._make_sound(ping + boom, 0.38)
+
+        # Black Flash (FIST): sub-bass distortion crack + crimson spatial lightning snap!
+        t_bf = np.linspace(0, 0.58, int(sr * 0.58), endpoint=False)
+        crack = rng.uniform(-1.0, 1.0, t_bf.size) * np.exp(-t_bf * 38.0) * 1.3
+        dist_bass = np.tanh(3.2 * np.sin(2 * np.pi * np.cumsum(np.linspace(195.0, 34.0, t_bf.size)) / sr)) * np.exp(-t_bf * 4.8)
+        self._sounds[GestureType.FIST.value] = self._make_sound(crack + dist_bass * 0.85, 0.42)
+
+        # Hollow Purple / 200% Hollow Purple: dual-tone convergence -> deep anime bass-drop erasure!
+        t_hp = np.linspace(0, 0.88, int(sr * 0.88), endpoint=False)
+        conv = (np.sin(2 * np.pi * 520.0 * t_hp) + np.sin(2 * np.pi * 780.0 * t_hp)) * np.exp(-t_hp * 9.0) * 0.45
+        bass_drop = np.tanh(
+            2.6 * np.sin(2 * np.pi * np.cumsum(np.linspace(240.0, 32.0, t_hp.size)) / sr)
+        ) * np.where(t_hp < 0.14, t_hp / 0.14, np.exp(-(t_hp - 0.14) * 3.1))
+        arc_hiss = rng.uniform(-1.0, 1.0, t_hp.size) * np.exp(-np.abs(t_hp - 0.22) * 8.0) * 0.45
+        purple_sfx = self._make_sound(conv + bass_drop * 0.85 + arc_hiss, 0.42)
+        self._sounds[GestureType.STAR_PINCH.value] = purple_sfx
+        self._sounds[GestureType.FIRESTORM_FUSION.value] = purple_sfx
+        self._sounds[GestureType.DUAL_SPIDER.value] = purple_sfx
 
         # Chain Lightning: realistic high-voltage Tesla arc snap + sizzling ozone crackle
         t = np.linspace(0, 0.44, int(sr * 0.44), endpoint=False)
@@ -57,16 +83,17 @@ class SpellSoundBank:
             + 0.7 * np.sin(2 * np.pi * 495 * t)
             + 0.5 * np.sin(2 * np.pi * 660 * t)
         ) / 2.2
+        # Arcane Shield / Neutral Infinity: resonant spatial hum
+        t = np.linspace(0, 0.45, int(sr * 0.45), endpoint=False)
+        env = np.sin(np.pi * (t / 0.45)) ** 0.7
+        chord = (
+            np.sin(2 * np.pi * 330 * t)
+            + 0.7 * np.sin(2 * np.pi * 495 * t)
+            + 0.5 * np.sin(2 * np.pi * 660 * t)
+        ) / 2.2
         self._sounds[GestureType.OPEN_PALM.value] = self._make_sound(chord * env, 0.30)
 
-        # Meteor Slam: deep seismic boom
-        t = np.linspace(0, 0.55, int(sr * 0.55), endpoint=False)
-        env = np.exp(-t * 4.5)
-        sub = np.sin(2 * np.pi * np.cumsum(np.linspace(150.0, 38.0, t.size)) / sr)
-        rumble = rng.uniform(-1.0, 1.0, t.size) * 0.45
-        self._sounds[GestureType.FIST.value] = self._make_sound((0.8 * sub + rumble) * env, 0.38)
-
-        # Frost Nova: crystalline high shimmer
+        # Frost Calm: crystalline cursed ice shimmer
         t = np.linspace(0, 0.42, int(sr * 0.42), endpoint=False)
         env = np.exp(-t * 6.0)
         ice = (
@@ -76,62 +103,52 @@ class SpellSoundBank:
         ) / 2.2
         self._sounds[GestureType.HORNS.value] = self._make_sound(ice * env, 0.26)
 
-        # Nature's Blessing: rising chime arpeggio
+        # Reverse Cursed Technique: rising positive-energy chime
         t = np.linspace(0, 0.48, int(sr * 0.48), endpoint=False)
         notes = np.where(t < 0.16, 523.25, np.where(t < 0.32, 659.25, 783.99))
         env = np.exp(-(t % 0.16) * 10.0)
         chime = np.sin(2 * np.pi * notes * t) * env
         self._sounds[GestureType.THUMBS_UP.value] = self._make_sound(chime, 0.30)
 
-        # Void Singularity: pulsing sci-fi/arcane warp hum
+        # Maximum Uzumaki: dark spiraling cursed vortex hum
         t = np.linspace(0, 0.65, int(sr * 0.65), endpoint=False)
         env = np.sin(np.pi * (t / 0.65))
         warp = np.sin(2 * np.pi * (95.0 + 25.0 * np.sin(2 * np.pi * 11.0 * t)) * t)
         overtone = 0.4 * np.sin(2 * np.pi * 190.0 * t)
         self._sounds[GestureType.SPIDER.value] = self._make_sound((warp + overtone) * env, 0.34)
 
-        # Solar Lance: radiant high-energy harmonic laser hum
-        t = np.linspace(0, 0.40, int(sr * 0.40), endpoint=False)
-        env = np.exp(-t * 5.2)
-        laser = (np.sin(2 * np.pi * 660 * t) + 0.6 * np.sin(2 * np.pi * 1320 * t)) * env
-        self._sounds[GestureType.L_SIGN.value] = self._make_sound(laser, 0.28)
-
-        # Cyclone Tempest: swirling wind rush
+        # Cursed Speech "Blast Away!": booming sonic voice shockwave
         t = np.linspace(0, 0.52, int(sr * 0.52), endpoint=False)
         env = np.sin(np.pi * (t / 0.52))
         wind = rng.uniform(-1.0, 1.0, t.size) * (0.5 + 0.5 * np.sin(2 * np.pi * 7.0 * t)) * env
-        self._sounds[GestureType.THREE_FINGERS.value] = self._make_sound(wind, 0.28)
+        self._sounds[GestureType.THREE_FINGERS.value] = self._make_sound(wind, 0.32)
 
-        # Arcane Missiles: rapid shimmering star-volley pips
+        # Ten Shadows Nue: rapid cursed-lightning wing strikes
         t = np.linspace(0, 0.36, int(sr * 0.36), endpoint=False)
         pip_freq = 740.0 + 360.0 * ((t * 14.0) % 1.0)
         env = np.exp(-((t * 14.0) % 1.0) * 3.0)
-        self._sounds[GestureType.SHAKA.value] = self._make_sound(np.sin(2 * np.pi * pip_freq * t) * env, 0.26)
+        self._sounds[GestureType.SHAKA.value] = self._make_sound(np.sin(2 * np.pi * pip_freq * t) * env, 0.28)
 
-        # Grand Two-Hand Fusion SFX
+        # Domain Expansions (Malevolent Shrine, Maximum Meteor, Unlimited Void, Divine Flame Fuga)
         t = np.linspace(0, 0.72, int(sr * 0.72), endpoint=False)
         env = np.sin(np.pi * (t / 0.72)) ** 0.6
-        wave_sfx = (rng.uniform(-0.7, 0.7, t.size) + 0.7 * np.sin(2 * np.pi * 110 * t)) * env
-        self._sounds[GestureType.DUAL_PALM.value] = self._make_sound(wave_sfx, 0.34)
+        shrine_slashes = (
+            rng.uniform(-0.8, 0.8, t.size) * (np.sin(2 * np.pi * 32 * t) > 0.2)
+            + 0.65 * np.sin(2 * np.pi * 78 * t)
+        ) * env
+        self._sounds[GestureType.DUAL_PALM.value] = self._make_sound(shrine_slashes, 0.36)
         self._sounds[GestureType.DUAL_FIST.value] = self._sounds[GestureType.FIST.value]
         self._sounds[GestureType.DUAL_PEACE.value] = self._sounds[GestureType.PEACE.value]
-        self._sounds[GestureType.FIRESTORM_FUSION.value] = self._sounds[GestureType.POINT.value]
         self._sounds[GestureType.DUAL_HORNS.value] = self._sounds[GestureType.HORNS.value]
-        self._sounds[GestureType.DUAL_SPIDER.value] = self._make_sound(
-            (np.sin(2 * np.pi * np.cumsum(np.linspace(120, 620, t.size)) / sr) + 0.5 * np.sin(2 * np.pi * 90 * t)) * env,
-            0.36,
-        )
 
-        # Supernova Star & Solar Spirit Sun: deep stellar implosion -> radiant harmonic detonation
         t_sn = np.linspace(0, 0.82, int(sr * 0.82), endpoint=False)
         env_sn = np.where(t_sn < 0.22, t_sn / 0.22, np.exp(-(t_sn - 0.22) * 3.8))
-        stellar = (
+        fuga_sfx = (
             0.55 * np.sin(2 * np.pi * np.cumsum(np.linspace(440.0, 58.0, t_sn.size)) / sr)
             + 0.35 * np.sin(2 * np.pi * 587.33 * t_sn) * np.exp(-t_sn * 5.0)
             + 0.35 * rng.uniform(-1.0, 1.0, t_sn.size) * np.exp(-np.abs(t_sn - 0.24) * 14.0)
         ) * env_sn
-        self._sounds[GestureType.STAR_PINCH.value] = self._make_sound(stellar, 0.38)
-        self._sounds[GestureType.SOLAR_SPIRIT.value] = self._make_sound(stellar, 0.40)
+        self._sounds[GestureType.SOLAR_SPIRIT.value] = self._make_sound(fuga_sfx, 0.40)
 
         # Tesla Ball Lightning: humming 60Hz/240Hz transformer buzz + high-voltage zaps
         t_tb = np.linspace(0, 0.52, int(sr * 0.52), endpoint=False)

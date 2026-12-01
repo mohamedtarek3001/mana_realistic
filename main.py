@@ -1,11 +1,11 @@
-"""Entry point for Arcane Hand Caster — GPU-Accelerated 3D Panda3D Medieval Valley + 2-Hand CV."""
+"""Entry point for Jujutsu Kaisen: Six Eyes & Limitless 3D Sorcerer Emulator — Panda3D GLSL + 2-Hand CV."""
 
 import argparse
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Hardware-accelerated 3D Medieval Highland Mage Duel controlled by 1-or-2-hand CV gestures."
+        description="Hardware-accelerated 3D Jujutsu Kaisen Sorcerer Emulator (Gojo Red/Blue/Purple & Domains) controlled by 1-or-2-hand CV gestures."
     )
     parser.add_argument("--camera", type=int, default=0, help="Webcam device index (default: 0)")
     parser.add_argument("--width", type=int, default=1600, help="HD Window width (default: 1600)")

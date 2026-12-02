@@ -416,8 +416,22 @@ class CityDestruction3D:
         self.bodies.append(body)
         return body
 
+    def _destroy_body(self, body: RigidBody3D) -> None:
+        if isinstance(body.owner, BuildingChunk):
+            body.owner.erased = True
+            body.owner.attached = False
+        elif isinstance(body.owner, StreetVehicle):
+            body.owner.state = "gone"
+        elif isinstance(body.owner, StreetLamp):
+            body.owner.toppled = True
+        if not body.np.isEmpty():
+            body.np.removeNode()
+        if body in self.bodies:
+            self.bodies.remove(body)
+
     def _detach_chunk(self, bld: DestructibleBuilding, chunk: BuildingChunk, vel: Vec3, spin: float = 160.0) -> None:
-        if not chunk.attached:
+        if not chunk.attached or chunk.erased or chunk.np.isEmpty():
+            chunk.attached = False
             return
         chunk.attached = False
         self.destroyed_chunks += 1
@@ -508,7 +522,7 @@ class CityDestruction3D:
                 continue
             touched = False
             for chunk in bld.chunks.values():
-                if not chunk.attached:
+                if not chunk.attached or chunk.erased or chunk.np.isEmpty():
                     continue
                 cp = chunk.np.getPos(self.render)
                 horiz = math.hypot(cp.x - wx, cp.y - wy)
@@ -546,7 +560,7 @@ class CityDestruction3D:
                 self._propagate_support(bld)
 
         for car in self.vehicles:
-            if car.state == "gone":
+            if car.state == "gone" or car.np.isEmpty():
                 continue
             cp = car.np.getPos(self.render)
             dist = math.hypot(cp.x - wx, cp.y - wy)
@@ -572,7 +586,7 @@ class CityDestruction3D:
                 car.explode_timer = self.rng.uniform(0.18, 0.75)
 
         for lamp in self.lamps:
-            if lamp.toppled:
+            if lamp.toppled or lamp.np.isEmpty():
                 continue
             dist = math.hypot(lamp.x - wx, lamp.y - wy)
             if dist > radius * 1.15 or mode == "freeze":
@@ -585,7 +599,10 @@ class CityDestruction3D:
             self._add_body(lamp.np, d * 9.0 * power + Vec3(0, 0, 5.0 * power), half_h=0.4, mass=1.0, owner=lamp, spin=200.0)
 
         # Kick loose rubble already on the ground
-        for body in self.bodies:
+        for body in list(self.bodies):
+            if body.np.isEmpty():
+                self._destroy_body(body)
+                continue
             p = body.np.getPos()
             dist = (p - center).length()
             if dist < radius and mode in ("blast", "burn"):
@@ -605,7 +622,8 @@ class CityDestruction3D:
                 continue
             hit = False
             for chunk in bld.chunks.values():
-                if chunk.erased:
+                if chunk.erased or chunk.np.isEmpty():
+                    chunk.erased = True
                     continue
                 cp = chunk.np.getPos(self.render)
                 if math.hypot(cp.x - wx, cp.y - wy) <= radius:
@@ -621,7 +639,7 @@ class CityDestruction3D:
             if hit:
                 self._propagate_support(bld)
         for car in self.vehicles:
-            if car.state != "gone" and math.hypot(car.np.getX(self.render) - wx, car.np.getY(self.render) - wy) <= radius:
+            if car.state != "gone" and not car.np.isEmpty() and math.hypot(car.np.getX(self.render) - wx, car.np.getY(self.render) - wy) <= radius:
                 self.bodies = [b for b in self.bodies if b.owner is not car]
                 car.np.removeNode()
                 car.state = "gone"
@@ -632,10 +650,13 @@ class CityDestruction3D:
                 lamp.np.removeNode()
                 lamp.toppled = True
         for body in list(self.bodies):
+            if body.np.isEmpty():
+                self._destroy_body(body)
+                continue
             p = body.np.getPos()
             if math.hypot(p.x - wx, p.y - wy) <= radius:
-                body.np.removeNode()
-                self.bodies.remove(body)
+                self._destroy_body(body)
+                erased += 1
         return erased
 
     def pull(self, center: Vec3, radius: float, strength: float, dt: float) -> None:
@@ -645,7 +666,7 @@ class CityDestruction3D:
                 continue
             touched = False
             for chunk in bld.chunks.values():
-                if not chunk.attached:
+                if not chunk.attached or chunk.erased or chunk.np.isEmpty():
                     continue
                 cp = chunk.np.getPos(self.render)
                 dist = (cp - center).length()
@@ -657,10 +678,13 @@ class CityDestruction3D:
             if touched:
                 self._propagate_support(bld)
         for car in self.vehicles:
-            if car.state == "parked" and (car.np.getPos(self.render) - center).length() < radius * 0.85:
+            if car.state == "parked" and not car.np.isEmpty() and (car.np.getPos(self.render) - center).length() < radius * 0.85:
                 car.state = "flying"
                 self._add_body(car.np, Vec3(0, 0, 4.0), half_h=0.6, mass=4.0, owner=car, spin=200.0)
         for body in list(self.bodies):
+            if body.np.isEmpty():
+                self._destroy_body(body)
+                continue
             p = body.np.getPos()
             d = center - p
             dist = d.length()
@@ -668,10 +692,7 @@ class CityDestruction3D:
                 continue
             if dist < 1.6:
                 self.particles.emit_burst(p, (0.35, 0.75, 1.0, 0.9), count=2, speed=4.0, start_scale=1.0, end_scale=0.2, life_range=(0.2, 0.4), upward_bias=0.5)
-                if isinstance(body.owner, StreetVehicle):
-                    body.owner.state = "gone"
-                body.np.removeNode()
-                self.bodies.remove(body)
+                self._destroy_body(body)
                 continue
             d.normalize()
             tangent = Vec3(-d.y, d.x, 0.0)
@@ -693,13 +714,13 @@ class CityDestruction3D:
                 continue
             cut_floor = self.rng.randint(1, max(1, bld.floors - 1)) if cut_z is None else max(1, int((cut_z - bld.base_z) / (bld.h / bld.floors)))
             for (f, col), chunk in bld.chunks.items():
-                if chunk.attached and f >= cut_floor:
+                if chunk.attached and not chunk.erased and not chunk.np.isEmpty() and f >= cut_floor:
                     side = Vec3(-dir_v.y, dir_v.x, 0.0) * self.rng.uniform(-2.0, 2.0)
                     self._detach_chunk(bld, chunk, dir_v * self.rng.uniform(7.0, 13.0) + side + Vec3(0, 0, 1.5), spin=40.0)
                     cut += 1
             self._propagate_support(bld)
         for car in self.vehicles:
-            if car.state == "parked":
+            if car.state == "parked" and not car.np.isEmpty():
                 cp = car.np.getPos(self.render)
                 t = max(0.0, min(1.0, ((cp.x - x0) * dir_v.x + (cp.y - y0) * dir_v.y) / seg_len))
                 if math.hypot(cp.x - (x0 + dir_v.x * seg_len * t), cp.y - (y0 + dir_v.y * seg_len * t)) <= width:
@@ -721,7 +742,7 @@ class CityDestruction3D:
         # Rigid bodies: gravity, terrain collision, bounce, friction, rest
         for body in list(self.bodies):
             if body.np.isEmpty():
-                self.bodies.remove(body)
+                self._destroy_body(body)
                 continue
             if body.resting:
                 continue
@@ -752,12 +773,11 @@ class CityDestruction3D:
         resting = [b for b in self.bodies if b.resting and isinstance(b.owner, BuildingChunk)]
         if len(resting) > self.MAX_RUBBLE:
             for b in resting[: len(resting) - self.MAX_RUBBLE]:
-                b.np.removeNode()
-                self.bodies.remove(b)
+                self._destroy_body(b)
 
         # Burning / exploding vehicles (chain reactions!)
         for car in self.vehicles:
-            if car.state == "gone":
+            if car.state == "gone" or car.np.isEmpty():
                 continue
             if car.explode_timer >= 0.0:
                 car.explode_timer -= dt
@@ -780,7 +800,7 @@ class CityDestruction3D:
                         body.vel += kick
                         body.resting = False
                     self.apply_blast(p.x, p.y, p.z, 8.5, power=0.9, mode="blast", color=(1.0, 0.55, 0.2, 1.0))
-            if car.burn_timer > 0.0:
+            if car.burn_timer > 0.0 and not car.np.isEmpty():
                 car.burn_timer -= dt
                 if car.fire_np is None or car.fire_np.isEmpty():
                     car.fire_np = self.spawn_fire(car.np, Vec3(0, 0, 0.6), 1.3, car.burn_timer)
@@ -792,7 +812,7 @@ class CityDestruction3D:
             if bld.burn_timer > 0.0:
                 bld.burn_timer -= dt
                 if self.rng.random() < dt * 5.0:
-                    live = [c for c in bld.chunks.values() if c.attached]
+                    live = [c for c in bld.chunks.values() if c.attached and not c.erased and not c.np.isEmpty()]
                     if live:
                         c = self.rng.choice(live)
                         self.emit_smoke(c.np.getPos(self.render) + Vec3(0, 0, 1.0), (0.14, 0.13, 0.13, 0.6), count=1, size=4.0, rise=4.5, life=3.6)

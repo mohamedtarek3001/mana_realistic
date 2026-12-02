@@ -512,6 +512,25 @@ class TestDetectorAndGameEngine(unittest.TestCase):
                 app.manual.tab_index = t_i
                 app.step(0.03, GestureType.STAR_PINCH, (0.5, 0.5), preview_rgb=fake_pip, camera_active=True)
             app.base.graphicsEngine.renderFrame()
+
+            # 5. Regression: Hollow Purple erase() after detached chunks are removed via pull / distant body erase / rubble cap
+            from panda3d.core import Vec3
+
+            app.reset_game()
+            bld = app.city.buildings[0]
+            chunks = list(bld.chunks.values())
+            # (a) Chunk detached and consumed by Lapse: Blue singularity
+            app.city._detach_chunk(bld, chunks[0], Vec3(0, 0, 0))
+            chunks[0].np.setPos(0.0, 10.0, 2.0)
+            app.city.pull(Vec3(0.0, 10.0, 2.0), radius=12.0, strength=2.0, dt=0.1)
+            self.assertTrue(chunks[0].erased)
+            # (b) Chunk detached far outside building radius and erased via self.bodies loop
+            app.city._detach_chunk(bld, chunks[1], Vec3(0, 0, 0))
+            chunks[1].np.setPos(0.0, 95.0, 2.0)
+            app.city.erase(0.0, 95.0, 6.0)
+            self.assertTrue(chunks[1].erased)
+            # (c) Subsequent erase() directly over the parent building must not assert on empty NodePaths
+            app.city.erase(bld.x, bld.y, 12.0)
         finally:
             app.destroy()
 

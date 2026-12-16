@@ -23,6 +23,7 @@ from panda3d.core import (
     Vec4,
 )
 
+from spellcaster.gltf_loader import TriangleSoup, ValleyAssetKit, soup_to_nodepath
 from spellcaster.hd_shaders import HDAssetLibrary, apply_plasma_orb_shader
 from spellcaster.mesh_builder import (
     DeformableHighlandTerrain,
@@ -30,6 +31,14 @@ from spellcaster.mesh_builder import (
     make_cylinder_node,
     make_ring_disc_node,
     make_sphere_node,
+)
+from spellcaster.slice_3d import (
+    CoolingCutCap,
+    build_piece_node_with_glow_cap,
+    recenter_piece,
+    shatter_soups,
+    split_soups_by_plane,
+    update_cooling_caps,
 )
 
 RGBA = Tuple[float, float, float, float]
@@ -75,6 +84,24 @@ class RigidBody3D:
     life: Optional[float] = None
     owner: Optional[object] = None
     landed_hard: bool = False
+    hang_timer: float = 0.0
+    pending_vel: Optional[Vec3] = None
+
+
+@dataclass
+class SlicableProp3D:
+    """Real 3D mesh (tree, monument, crate, barrel, rock) that can be sliced along any 3D plane!"""
+
+    name: str
+    np: NodePath
+    soups: List[TriangleSoup]
+    x: float
+    y: float
+    z: float
+    radius: float
+    fixed: bool = True
+    gen: int = 0
+    alive: bool = True
 
 
 @dataclass
@@ -210,11 +237,15 @@ class CityDestruction3D:
         self.buildings: List[DestructibleBuilding] = []
         self.vehicles: List[StreetVehicle] = []
         self.lamps: List[StreetLamp] = []
+        self.slicables: List[SlicableProp3D] = []
+        self.cooling_caps: List[CoolingCutCap] = []
         self.bodies: List[RigidBody3D] = []
         self.fx: List[TimedFx] = []
         self.events: List[Tuple] = []
         self.destroyed_chunks = 0
         self.total_chunks = 0
+        self.gravity_scale: float = 1.0
+        self.kit = ValleyAssetKit.get()
 
         # Shared FX roots
         self.fx_root = render_root.attachNewNode("city_fx")
@@ -262,51 +293,105 @@ class CityDestruction3D:
         self.buildings.clear()
         self.vehicles.clear()
         self.lamps.clear()
+        self.slicables.clear()
+        self.cooling_caps.clear()
         self.events.clear()
         self.destroyed_chunks = 0
         self.rng = random.Random(77)
-        self.root = self.render.attachNewNode("shibuya_destructible_city")
+        self.root = self.render.attachNewNode("valley_destructible_hamlet")
 
         specs = [
-            (-1, 28.0, 16.5, 6.2, 6.0, 14.5),
-            (1, 36.0, 16.8, 6.0, 6.2, 16.5),
-            (-1, 46.0, 17.5, 7.0, 6.2, 18.5),
-            (1, 54.0, 17.2, 7.0, 6.0, 13.0),
-            (-1, 64.0, 16.2, 6.2, 7.0, 12.5),
-            (1, 70.0, 16.8, 6.2, 6.2, 19.5),
-            (-1, 80.0, 18.0, 7.0, 7.0, 20.5),
-            (1, 100.0, 17.2, 6.4, 7.0, 15.5),
+            (-1, 30.0, 21.5, 7.2, 6.0, 7.8),
+            (1, 38.0, 22.0, 7.0, 6.2, 8.2),
+            (-1, 50.0, 23.0, 6.6, 6.2, 10.5),
+            (1, 56.0, 22.5, 7.2, 6.0, 8.0),
+            (-1, 70.0, 22.0, 6.4, 6.6, 10.5),
+            (1, 78.0, 23.0, 6.4, 6.2, 12.5),
+            (-1, 88.0, 23.5, 7.0, 6.8, 11.5),
+            (1, 100.0, 22.5, 6.4, 6.6, 11.0),
         ]
         for i, (side, wy, off, w, d, h) in enumerate(specs):
             wx = DeformableHighlandTerrain.road_center_x(wy) + side * off
-            self._build_building(f"tower_{i}", wx, wy, w, d, h, side)
+            self._build_building(f"cottage_{i}", wx, wy, w, d, h, side)
 
         for side, wy, col in (
-            (1, 18.0, (0.96, 0.78, 0.20, 1.0)),
-            (-1, 24.0, (0.88, 0.90, 0.92, 1.0)),
-            (1, 41.0, (0.70, 0.10, 0.12, 1.0)),
-            (-1, 50.0, (0.12, 0.13, 0.16, 1.0)),
-            (1, 63.0, (0.96, 0.78, 0.20, 1.0)),
-            (-1, 74.0, (0.20, 0.34, 0.70, 1.0)),
-            (1, 90.0, (0.88, 0.90, 0.92, 1.0)),
+            (1, 18.0, (0.62, 0.42, 0.24, 1.0)),
+            (-1, 26.0, (0.56, 0.38, 0.22, 1.0)),
+            (1, 41.0, (0.68, 0.36, 0.20, 1.0)),
+            (-1, 50.0, (0.52, 0.36, 0.22, 1.0)),
+            (1, 66.0, (0.64, 0.44, 0.26, 1.0)),
+            (-1, 76.0, (0.58, 0.40, 0.24, 1.0)),
+            (1, 90.0, (0.62, 0.42, 0.24, 1.0)),
         ):
             self._build_vehicle(wy, side, col)
 
-        for side, wy in ((-1, 20.0), (1, 31.0), (-1, 42.0), (1, 47.0), (-1, 58.0), (1, 66.0), (-1, 72.0), (1, 86.0)):
+        for side, wy in ((-1, 20.0), (1, 31.0), (-1, 42.0), (1, 47.0), (-1, 55.0), (1, 67.0), (-1, 73.0), (1, 86.0)):
             self._build_lamp(wy, side)
 
+        self._populate_slicable_props_and_trees()
         self.total_chunks = sum(len(b.chunks) for b in self.buildings)
 
+    def _populate_slicable_props_and_trees(self) -> None:
+        """Place real 3D slicable Quaternius trees, monuments, crate pyramids, barrels & boulders."""
+        if not self.kit.available:
+            return
+        placements = [
+            ("nature", "CommonTree_1", -11.5, 19.0, 1.75),
+            ("nature", "CommonTree_2", 12.2, 27.0, 1.70),
+            ("nature", "TwistedTree_1", -13.0, 36.0, 1.65),
+            ("nature", "CommonTree_1", 13.0, 46.0, 1.75),
+            ("nature", "Pine_1", -12.0, 56.0, 1.85),
+            ("nature", "TwistedTree_2", 12.0, 68.0, 1.70),
+            ("kit", "Monument", 8.5, 36.0, 1.0),
+            ("kit", "Barrel_Stack", -6.2, 22.0, 1.15),
+            ("kit", "Crate_Old", 6.2, 24.0, 1.25),
+            ("kit", "Crate_Old", 6.2, 25.4, 1.25),
+            ("kit", "Haystack", -8.0, 30.0, 1.1),
+            ("kit", "Fence_Wood", -6.8, 16.0, 1.1),
+            ("kit", "Rock_A", 9.0, 16.0, 1.2),
+            ("kit", "Rock_B", -9.5, 43.0, 1.2),
+        ]
+        for src_kind, name, off_x, wy, scale in placements:
+            base_soups = self.kit.get_nature_soups(name) if src_kind == "nature" else self.kit.get_kit_soups(name)
+            if not base_soups:
+                continue
+            wx = DeformableHighlandTerrain.road_center_x(wy) + off_x
+            wz = self.terrain.get_height_at(wx, wy) - 0.06
+            yaw = self.rng.uniform(0.0, 360.0)
+            local_soups = [s.transformed(scale=(scale, scale, scale), yaw_deg=yaw) for s in base_soups]
+            np_obj = soup_to_nodepath(f"slicable_{name}", local_soups)
+            np_obj.setPos(wx, wy, wz)
+            np_obj.reparentTo(self.root)
+            ext = max((s.extent for s in local_soups), default=2.0)
+            self.slicables.append(
+                SlicableProp3D(
+                    name=name,
+                    np=np_obj,
+                    soups=local_soups,
+                    x=wx,
+                    y=wy,
+                    z=wz,
+                    radius=ext * 0.55,
+                    fixed=True,
+                )
+            )
+
     def _build_building(self, name: str, wx: float, wy: float, w: float, d: float, h: float, side: int) -> None:
+        """Build a destructible Half-Timbered Storybook Cottage / Stone Inn with pitched gable roof & chimney."""
         corners = [(wx + sx * w * 0.5, wy + sy * d * 0.5) for sx in (-1, 1) for sy in (-1, 1)]
-        base_z = min(self.terrain.get_height_at(cx, cy) for cx, cy in corners) - 0.7
-        floors = max(3, int(round(h / 3.3)))
+        base_z = min(self.terrain.get_height_at(cx, cy) for cx, cy in corners) - 0.5
+        floors = max(2, int(round(h / 3.4)))
         fh = h / floors
         root = self.root.attachNewNode(name)
         bld = DestructibleBuilding(name=name, x=wx, y=wy, base_z=base_z, w=w, d=d, h=h, floors=floors, root=root)
-        base_tone = self.rng.uniform(0.26, 0.40)
-        tint = self.rng.choice([(0.95, 0.98, 1.08), (1.04, 0.98, 0.96), (0.98, 1.0, 1.04)])
-        concrete = (base_tone * tint[0], base_tone * tint[1], base_tone * tint[2], 1.0)
+
+        is_stone = (floors >= 3) and (side > 0)
+        wall_col = (0.64, 0.62, 0.58, 1.0) if is_stone else self.rng.choice([
+            (0.92, 0.86, 0.74, 1.0),
+            (0.89, 0.82, 0.70, 1.0),
+            (0.94, 0.89, 0.80, 1.0),
+        ])
+        timber_col = (0.28, 0.19, 0.13, 1.0)
         cw, cd = w * 0.5, d * 0.5
         for f in range(floors):
             for col in range(4):
@@ -315,34 +400,40 @@ class CityDestruction3D:
                 ly = -d * 0.25 + j * cd
                 pivot = root.attachNewNode(f"chunk_{f}_{col}")
                 pivot.setPos(wx + lx, wy + ly, base_z + f * fh + fh * 0.5)
-                shade = 0.92 + 0.08 * ((f + col) % 2)
-                c = (concrete[0] * shade, concrete[1] * shade, concrete[2] * shade, 1.0)
+                c = wall_col if f > 0 else (0.58, 0.56, 0.52, 1.0)
                 box = make_box_node("slab", cw * 0.985, cd * 0.985, fh * 0.985, color=c)
-                box.setTexture(self.assets.textures["terrain_detail"])
+                box.setTexture(self.assets.textures["stone_masonry" if (is_stone or f == 0) else "terrain_detail"])
                 box.setMaterial(self.assets.materials["stone"])
                 box.setZ(-fh * 0.5)
                 box.reparentTo(pivot)
+
+                # Oak half-timber cornice beam along upper storeys
+                if not is_stone and f > 0:
+                    beam = make_box_node("timber_beam", cw * 1.01, cd * 1.01, 0.18, color=timber_col)
+                    beam.setZ(fh * 0.42)
+                    beam.reparentTo(pivot)
+
                 faces = ["-x" if i == 0 else "+x", "-y" if j == 0 else "+y"]
                 win = _make_window_panel(cw * 0.985, cd * 0.985, fh, faces, self.rng) if f > 0 else None
                 if win is not None:
                     win.reparentTo(pivot)
                 bld.chunks[(f, col)] = BuildingChunk(np=pivot, window_np=win, floor=f, col=col, size=Vec3(cw, cd, fh))
 
-        # Rooftop neon billboard on the road-facing side + water tank
-        top = bld.chunks[(floors - 1, 0 if side > 0 else 1)].np
-        sign_col = self.rng.choice([(0.25, 0.92, 1.0, 1.0), (1.0, 0.30, 0.68, 1.0), (1.0, 0.82, 0.28, 1.0), (0.66, 0.36, 1.0, 1.0)])
-        frame = make_box_node("sign_frame", cw * 0.95, 0.28, 1.7, color=(0.06, 0.06, 0.09, 1.0))
-        frame.setPos(0.0, -cd * 0.2, fh * 0.5)
-        frame.reparentTo(top)
-        sign = make_box_node("neon_sign", cw * 0.86, 0.32, 1.35, color=sign_col)
-        sign.setLightOff(1)
-        sign.setPos(0.0, -cd * 0.2 - 0.04, fh * 0.5 + 0.17)
-        sign.reparentTo(top)
-        tank_host = bld.chunks[(floors - 1, 3 if side > 0 else 2)].np
-        tank = make_cylinder_node("water_tank", 0.9, 0.9, 1.6, slices=12, color=(0.42, 0.40, 0.38, 1.0))
-        tank.setMaterial(self.assets.materials["stone"])
-        tank.setPos(0.0, 0.0, fh * 0.5)
-        tank.reparentTo(tank_host)
+        # Pitched terracotta / slate gable roof + stone chimney attached to top floor chunks!
+        roof_col = (0.35, 0.44, 0.60, 1.0) if is_stone else self.rng.choice([(0.72, 0.24, 0.16, 1.0), (0.76, 0.33, 0.18, 1.0)])
+        for col in range(4):
+            top_p = bld.chunks[(floors - 1, col)].np
+            i_side = -1.0 if (col % 2 == 0) else 1.0
+            slope = make_box_node("roof_slope", cw * 1.18, cd * 1.10, 0.28, color=roof_col)
+            slope.setR(i_side * 32.0)
+            slope.setPos(i_side * 0.12, 0.0, fh * 0.5 + 0.68)
+            slope.reparentTo(top_p)
+
+        chim_host = bld.chunks[(floors - 1, 0 if side > 0 else 1)].np
+        chim = make_box_node("chimney", 0.85, 0.85, 2.4, color=(0.52, 0.48, 0.46, 1.0))
+        chim.setTexture(self.assets.textures["stone_masonry"])
+        chim.setPos(0.0, 0.0, fh * 0.5 + 0.6)
+        chim.reparentTo(chim_host)
         self.buildings.append(bld)
 
     def _road_heading(self, wy: float) -> float:
@@ -350,51 +441,56 @@ class CityDestruction3D:
         return -math.degrees(math.atan(slope))
 
     def _build_vehicle(self, wy: float, side: int, color: RGBA) -> None:
-        wx = DeformableHighlandTerrain.road_center_x(wy) + side * 3.15
+        """Build an explosive Alchemical Supply Wagon loaded with volatile mana kegs."""
+        wx = DeformableHighlandTerrain.road_center_x(wy) + side * 3.35
         gz = self.terrain.get_height_at(wx, wy)
-        car = self.root.attachNewNode("car")
-        car.setPos(wx, wy, gz + 0.62)
+        car = self.root.attachNewNode("supply_wagon")
+        car.setPos(wx, wy, gz + 0.58)
         car.setH(self._road_heading(wy) + (180.0 if side < 0 else 0.0))
-        body = make_box_node("car_body", 1.9, 4.3, 0.78, color=color)
-        body.setMaterial(self.assets.materials["gold"])
-        body.setZ(-0.32)
-        body.reparentTo(car)
-        cabin = make_box_node("car_cabin", 1.62, 2.2, 0.62, color=(0.16, 0.22, 0.30, 1.0))
-        cabin.setMaterial(self.assets.materials["gold"])
-        cabin.setPos(0.0, -0.25, 0.42)
-        cabin.reparentTo(car)
-        for wxo in (-0.92, 0.92):
-            for wyo in (-1.35, 1.35):
-                wheel = make_cylinder_node("wheel", 0.38, 0.38, 0.32, slices=12, color=(0.05, 0.05, 0.06, 1.0))
-                wheel.setR(90.0)
-                wheel.setPos(wxo - 0.16 * (1 if wxo > 0 else -1), wyo, -0.24)
-                wheel.reparentTo(car)
-        for hx in (-0.62, 0.62):
-            hl = make_box_node("headlight", 0.36, 0.08, 0.18, color=(1.0, 0.96, 0.82, 1.0))
-            hl.setLightOff(1)
-            hl.setPos(hx, 2.16, 0.02)
-            hl.reparentTo(car)
-            tl = make_box_node("taillight", 0.36, 0.08, 0.16, color=(1.0, 0.10, 0.14, 1.0))
-            tl.setLightOff(1)
-            tl.setPos(hx, -2.16, 0.02)
-            tl.reparentTo(car)
+
+        cart_proto = self.kit.get_kit_node("Cart_Broken")
+        if cart_proto is not None:
+            cp = cart_proto.copyTo(car)
+            cp.setZ(-0.55)
+        else:
+            body = make_box_node("wagon_bed", 1.85, 3.8, 0.65, color=color)
+            body.setTexture(self.assets.textures["wood_bark"])
+            body.setZ(-0.22)
+            body.reparentTo(car)
+            for wxo in (-0.95, 0.95):
+                for wyo in (-1.2, 1.2):
+                    wheel = make_cylinder_node("wheel", 0.45, 0.45, 0.18, slices=12, color=(0.28, 0.18, 0.12, 1.0))
+                    wheel.setR(90.0)
+                    wheel.setPos(wxo, wyo, -0.22)
+                    wheel.reparentTo(car)
+
+        # Glowing volatile mana/powder cask in the wagon bed
+        keg = make_cylinder_node("volatile_keg", 0.48, 0.48, 1.05, slices=12, color=(0.76, 0.32, 0.16, 1.0))
+        keg.setPos(0.0, 0.0, 0.15)
+        keg.reparentTo(car)
+        rune = make_sphere_node("keg_rune", 0.22, 8, 10, color=(1.0, 0.58, 0.18, 1.0))
+        rune.setLightOff(1)
+        rune.setPos(0.0, 0.0, 1.25)
+        rune.reparentTo(car)
         self.vehicles.append(StreetVehicle(np=car, x=wx, y=wy, hp=60.0, color=color))
 
     def _build_lamp(self, wy: float, side: int) -> None:
         wx = DeformableHighlandTerrain.road_center_x(wy) + side * 5.7
         gz = self.terrain.get_height_at(wx, wy)
-        lamp = self.root.attachNewNode("street_lamp")
+        lamp = self.root.attachNewNode("village_lantern")
         lamp.setPos(wx, wy, gz)
-        pole = make_cylinder_node("lamp_pole", 0.11, 0.08, 6.0, slices=10, color=(0.20, 0.22, 0.26, 1.0))
-        pole.setMaterial(self.assets.materials["stone"])
-        pole.reparentTo(lamp)
-        arm = make_box_node("lamp_arm", 1.7, 0.12, 0.12, color=(0.20, 0.22, 0.26, 1.0))
-        arm.setPos(-side * 0.8, 0.0, 5.9)
-        arm.reparentTo(lamp)
-        head = make_sphere_node("lamp_head", 0.30, 10, 12, color=(1.0, 0.92, 0.70, 1.0))
-        head.setLightOff(1)
-        head.setPos(-side * 1.55, 0.0, 5.75)
-        head.reparentTo(lamp)
+        lamp_proto = self.kit.get_kit_node("Lamp_Gothic")
+        if lamp_proto is not None:
+            lp = lamp_proto.copyTo(lamp)
+            lp.setScale(1.15)
+        else:
+            pole = make_cylinder_node("lamp_pole", 0.11, 0.08, 4.8, slices=10, color=(0.20, 0.22, 0.26, 1.0))
+            pole.setMaterial(self.assets.materials["stone"])
+            pole.reparentTo(lamp)
+            head = make_sphere_node("lamp_head", 0.30, 10, 12, color=(1.0, 0.86, 0.48, 1.0))
+            head.setLightOff(1)
+            head.setPos(0.0, 0.0, 4.9)
+            head.reparentTo(lamp)
         self.lamps.append(StreetLamp(np=lamp, x=wx, y=wy))
 
     # ---------------------------------------------------------------- helpers
@@ -424,6 +520,8 @@ class CityDestruction3D:
             body.owner.state = "gone"
         elif isinstance(body.owner, StreetLamp):
             body.owner.toppled = True
+        elif isinstance(body.owner, SlicableProp3D):
+            body.owner.alive = False
         if not body.np.isEmpty():
             body.np.removeNode()
         if body in self.bodies:
@@ -701,12 +799,121 @@ class CityDestruction3D:
             body.vel.z += GRAVITY * dt * 0.95
             body.resting = False
 
+    def slice_plane_3d(
+        self,
+        plane_pt: Tuple[float, float, float],
+        plane_norm: Tuple[float, float, float],
+        swipe_vel: Vec3,
+        max_dist: float = 36.0,
+        hot_rgb: Tuple[float, float, float] = (0.55, 1.45, 2.2),
+    ) -> int:
+        """
+        Fruit-Ninja style exact 3D mesh plane clipping (port of game_web/src/chunks.ts cut()):
+        Slices any SlicableProp3D (trees, monuments, crates, barrels, boulders) crossed by the plane,
+        leaves the grounded bottom stump standing, gives both cut faces glowing cooling caps, and
+        suspends the severed upper half briefly (`hang_timer`) before sliding it off!
+        """
+        slices_done = 0
+        px, py, pz = plane_pt
+        nx, ny, nz = plane_norm
+        nl = max(1e-5, math.sqrt(nx * nx + ny * ny + nz * nz))
+        nx, ny, nz = nx / nl, ny / nl, nz / nl
+
+        for sp in list(self.slicables):
+            if not sp.alive or sp.gen >= 3 or sp.np.isEmpty():
+                continue
+            if math.hypot(sp.x - px, sp.y - py) > max_dist + sp.radius:
+                continue
+            # Transform world plane into object's local frame (accounting for current NodePath pos)
+            cur_pos = sp.np.getPos(self.root)
+            local_pt = (px - cur_pos.x, py - cur_pos.y, pz - cur_pos.z)
+            res = split_soups_by_plane(sp.soups, local_pt, (nx, ny, nz))
+            if res is None:
+                continue
+            pa, ca, pb, cb = res
+            sp.alive = False
+            sp.np.removeNode()
+            self.slicables.remove(sp)
+            slices_done += 1
+
+            parts_pos, cap_pos, cen_pos = recenter_piece(pa, ca)
+            parts_neg, cap_neg, cen_neg = recenter_piece(pb, cb)
+
+            # Determine which half is lower (stays grounded as a stump if sp.fixed)
+            pos_world_z = cur_pos.z + float(cen_pos[2])
+            neg_world_z = cur_pos.z + float(cen_neg[2])
+            pos_is_lower = pos_world_z < neg_world_z
+
+            for is_pos, p_list, cap_s, cen in (
+                (True, parts_pos, cap_pos, cen_pos),
+                (False, parts_neg, cap_neg, cen_neg),
+            ):
+                if not p_list:
+                    continue
+                np_half = build_piece_node_with_glow_cap(
+                    f"{sp.name}_cut",
+                    p_list,
+                    cap_s,
+                    hot_rgb=hot_rgb,
+                    cooling_list=self.cooling_caps,
+                )
+                wx_h = cur_pos.x + float(cen[0])
+                wy_h = cur_pos.y + float(cen[1])
+                wz_h = cur_pos.z + float(cen[2])
+                np_half.setPos(wx_h, wy_h, wz_h)
+                np_half.reparentTo(self.root)
+                ext = max((s.extent for s in p_list), default=1.2)
+                keep_fixed = sp.fixed and ((is_pos and pos_is_lower) or ((not is_pos) and (not pos_is_lower)))
+                new_sp = SlicableProp3D(
+                    name=sp.name,
+                    np=np_half,
+                    soups=p_list,
+                    x=wx_h,
+                    y=wy_h,
+                    z=wz_h,
+                    radius=ext * 0.5,
+                    fixed=keep_fixed,
+                    gen=sp.gen + 1,
+                )
+                self.slicables.append(new_sp)
+                if not keep_fixed:
+                    sign = 1.0 if is_pos else -1.0
+                    kick = swipe_vel + Vec3(nx * 2.5 * sign, ny * 2.5 * sign, 2.4)
+                    rb = self._add_body(np_half, Vec3(kick.x * 0.08, kick.y * 0.08, 0.65), half_h=max(0.25, ext * 0.25), mass=1.8, owner=new_sp, spin=85.0)
+                    rb.hang_timer = 0.22
+                    rb.pending_vel = kick
+
+            self.particles.emit_burst(
+                Vec3(cur_pos.x, cur_pos.y, cur_pos.z + 1.8),
+                (min(1.0, hot_rgb[0]), min(1.0, hot_rgb[1]), min(1.0, hot_rgb[2]), 0.95),
+                count=16,
+                speed=9.5,
+                start_scale=0.65,
+                end_scale=1.6,
+            )
+            if slices_done >= 4:
+                break
+        return slices_done
+
     def slash(self, x0: float, y0: float, x1: float, y1: float, width: float, cut_z: Optional[float] = None) -> int:
-        """Sukuna Cleave/Dismantle: clean cuts — everything above the cut slides off along the slash."""
+        """Sukuna / Arcane Cleave: slices buildings AND exact-clips 3D trees/props along the slash line."""
         seg = Vec3(x1 - x0, y1 - y0, 0.0)
         seg_len = max(0.01, seg.length())
         dir_v = seg / seg_len
         cut = 0
+
+        # Also slice any real 3D SlicableProp3D near the slash plane!
+        mid_x, mid_y = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        mid_z = cut_z if cut_z is not None else (self.terrain.get_height_at(mid_x, mid_y) + 2.2)
+        p_norm = (-dir_v.y * 0.35, dir_v.x * 0.35, 0.92)
+        cut += self.slice_plane_3d(
+            (mid_x, mid_y, mid_z),
+            p_norm,
+            dir_v * 8.5 + Vec3(-dir_v.y * 4.5, dir_v.x * 4.5, 1.8),
+            max_dist=seg_len * 0.55 + width,
+            hot_rgb=(0.55, 1.45, 2.2),
+        )
+
         for bld in self.buildings:
             t = max(0.0, min(1.0, ((bld.x - x0) * dir_v.x + (bld.y - y0) * dir_v.y) / seg_len))
             px, py = x0 + dir_v.x * seg_len * t, y0 + dir_v.y * seg_len * t
@@ -730,23 +937,32 @@ class CityDestruction3D:
 
     # ------------------------------------------------------------------ update
     def update(self, dt: float, time_sec: float, monsters_xy: Optional[List[Tuple[float, float]]] = None) -> List[Tuple]:
-        """Advance rigid-body rubble, burning cars, smoke and FX. Returns gameplay events."""
+        """Advance rigid-body rubble, cooling cut caps, burning wagons, smoke and FX. Returns gameplay events."""
         events = self.events
         self.events = []
+        update_cooling_caps(self.cooling_caps, dt)
+        eff_grav = GRAVITY * self.gravity_scale
 
         if self.blast_flash > 0.0:
             self.blast_flash = max(0.0, self.blast_flash - dt * 5.5)
             k = self.blast_flash * 6.0
             self.blast_light.setColor(Vec4(self.blast_color.x * k, self.blast_color.y * k, self.blast_color.z * k, 1.0))
 
-        # Rigid bodies: gravity, terrain collision, bounce, friction, rest
+        # Rigid bodies: dramatic Cleave hang-time, gravity, terrain collision, bounce, friction, rest
         for body in list(self.bodies):
             if body.np.isEmpty():
                 self._destroy_body(body)
                 continue
             if body.resting:
                 continue
-            body.vel.z -= GRAVITY * dt
+            if body.hang_timer > 0.0:
+                body.hang_timer -= dt
+                body.np.setPos(body.np.getPos() + body.vel * dt)
+                if body.hang_timer <= 0.0 and body.pending_vel is not None:
+                    body.vel = body.pending_vel
+                    body.pending_vel = None
+                continue
+            body.vel.z -= eff_grav * dt
             pos = body.np.getPos() + body.vel * dt
             ground = self.terrain.get_height_at(pos.x, pos.y) + body.half_h
             if pos.z < ground:

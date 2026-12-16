@@ -11,9 +11,26 @@ A **1600x900 / 1080p HD OpenGL 3D First-Person Jujutsu Kaisen Sorcerer Emulator*
 - **Pitch-Black & Crimson 3D Fractal Black Flash (`electricity_vfx.py`)**: Custom GLSL 150 midpoint-displacement 3D spatial cracks with a **pitch-black core and blazing crimson-red corona** (`黒閃 — Kokusen`), alongside **Hollow Purple** violet lightning & **Kashimo's Mythical Beast Amber** bolts!
 - **Shibuya Cursed Veil (`帳 — Tobari`) & Jujutsu High 3D World (`panda_world.py`)**: Wet slate-asphalt Shibuya Avenue with yellow/white lane markings, vermilion **Torii Gate**, **5-story Jujutsu High Pagoda**, neon Shibuya high-rise towers, cherry-blossom **Sakura trees**, conductive **Cursed Veil Pylons**, and 8 Special-Grade / Disaster Cursed Spirit archetypes (**Jogo, Hanami, Dagon, Mahito, Finger Bearer, Eight-Handled Mahoraga**, etc.).
 
-## 22 Unlimited Cursed Techniques (Six Eyes = Zero Cursed Energy Cost!)
+## 23 Unlimited Cursed & Arcane Valley Spells (JJK + `game_web` Combined!)
 
-Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Jujutsu High Sorcerer Compendium & Live Mudra Trainer**!
+Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Illustrated Compendium & Live Mudra Trainer** (`ALL`, `GOJO`, `SUKUNA`, `YUJI`, `ARCANE`, `CHARGEABLE`)!
+
+### 7 Newly Added `game_web` Arcane Valley Spells & Skills (`[7]–[0], [U], [J], [O]`, Drag LMB)
+| Key | Hand Gesture / Skill | Technique | Effect |
+|---|---|---|---|
+| **`[7]` / Drag LMB** | **Trident (`3` Fingers) / Hold & Drag LMB** | **Arcane Cleave** | Enters **Bullet-Time Slow-Mo**, slices 3D trees, monuments & cottages cleanly along an exact 3D plane with glowing cooling cut-caps, shears sheep wool, and carves a **72m glowing cyan canyon trench**! |
+| **`[8]` ★** | **Shaka (`Thumb + Pinky`)** | **Solar Fireball** | Boiling FBM magma sphere with smoke & ember wake, scorch crater, and stream water-spray fountain! |
+| **`[9]` ★** | **Arcane Conduit (`Pinky`)** | **Chain Lightning** | Flickering forked 3D bolt jumping across 3 nearby targets, energizing pylons & electro-poofing sheep! |
+| **`[0]`** | **Dual Shaka (`2 Hands`)** | **Black Hole Rift** | Relativistic event horizon + swirling GLSL accretion disk; **walk into it or fire Force Push `[J]` into it to warp across 3 Planets**! |
+| **`[U]` ★** | **Dual Trident (`2 Hands`)** | **Zenith: Solar Sun** | **Levitates you skyward** while growing a miniature Sun overhead & a giant rotating golden hexagram sigil below, then hurls it down! |
+| **`[J]`** | **Push Open Palm at Camera** | **Force Push** | Triple telekinetic shockwave rings + hexagram sigil; hurls curses & triggers Black Hole Planet Warps! |
+| **`[O]`** | **Slam Fist Downward** | **Arcane Meteor** | Drops a flaming 3D Quaternius boulder onto a warning rune sigil, digging a bowl crater & rolling a seismic wave! |
+
+### Sunlit Valley Environment, Landmarks & Movement Skills (Ported from `game_web`)
+- **Free-Roam Locomotion**: **`W / A / S / D`** walk, **`Shift`** sprint, **`Space`** jump, **Zenith Levitation**, and **Feather Fall**.
+- **3 Sky Moods (`[K]`) & 3 Interplanetary Worlds (`[P]`, Black Hole, or Ancient Ruins Stargate)**:
+  - **Verdant Meadow (`1.0G`)**, **Crimson Ares (`0.68G`)** with ringed gas giant in the sky, and **Aetheria Prime (`0.56G`)**.
+- **Living Valley World**: Painted GLSL sky dome, 2 distant mountain rings, sparkling GLSL valley stream, GPU wind-swaying & blast-flattening grass/wildflower meadow, Quaternius 3D forest, village cottages & spinning windmill, **Floating Sky Citadel with animated waterfalls**, **Dimensional Stargate**, **Celestial Astrolabe**, **Roman Aqueduct**, **Bouncy Fairy Toadstools**, **Volatile Arcane Mana Crystals**, **Meadow Sheep** (including a Golden Sheep!), soaring bird flocks, butterflies, and the **Ancient Stone Guardian** mini-boss!
 
 ### Single-Hand Mudras & Techniques (`1`–`0`, `E, K, T, Y`)
 | Key | Hand Sign / Mudra | Finger Pattern | Technique (Hold to Charge ★) | Type |

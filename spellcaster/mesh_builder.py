@@ -1,8 +1,9 @@
-"""Procedural 3D lit mesh primitives and real-time deformable 3D highland terrain for Panda3D."""
+"""Procedural 3D lit mesh primitives and real-time deformable sunlit valley terrain with stream, paths, craters & Cleave trenches."""
 
 import math
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
+import numpy as np
 from panda3d.core import (
     Geom,
     GeomNode,
@@ -15,6 +16,8 @@ from panda3d.core import (
     TransparencyAttrib,
     Vec3,
 )
+
+from spellcaster.gltf_loader import get_packed_v3n3c4t2_format
 
 RGBA = Tuple[float, float, float, float]
 
@@ -230,20 +233,112 @@ def make_ring_disc_node(
     return np_out
 
 
+def make_uv_quad_node(
+    name: str,
+    width: float = 2.0,
+    length: float = 2.0,
+    vertical: bool = False,
+) -> NodePath:
+    """Create a flat UV [0..1] quad in XY (ground rune/disk) or XZ (standing portal/waterfall)."""
+    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4t2(), Geom.UHStatic)
+    vw = GeomVertexWriter(vdata, "vertex")
+    nw = GeomVertexWriter(vdata, "normal")
+    cw = GeomVertexWriter(vdata, "color")
+    tw = GeomVertexWriter(vdata, "texcoord")
+    hw, hl = width * 0.5, length * 0.5
+    if vertical:
+        corners = [(-hw, 0.0, -hl), (hw, 0.0, -hl), (hw, 0.0, hl), (-hw, 0.0, hl)]
+        nrm = (0.0, -1.0, 0.0)
+    else:
+        corners = [(-hw, -hl, 0.0), (hw, -hl, 0.0), (hw, hl, 0.0), (-hw, hl, 0.0)]
+        nrm = (0.0, 0.0, 1.0)
+    uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    for (cx, cy, cz), (u, v) in zip(corners, uvs):
+        vw.addData3(cx, cy, cz)
+        nw.addData3(*nrm)
+        cw.addData4(1.0, 1.0, 1.0, 1.0)
+        tw.addData2(u, v)
+    tris = GeomTriangles(Geom.UHStatic)
+    tris.addVertices(0, 1, 2)
+    tris.addVertices(0, 2, 3)
+    geom = Geom(vdata)
+    geom.addPrimitive(tris)
+    node = GeomNode(name)
+    node.addGeom(geom)
+    np_out = NodePath(node)
+    np_out.setTwoSided(True)
+    return np_out
+
+
+def make_crescent_arc_node(
+    name: str,
+    inner_r: float = 2.1,
+    outer_r: float = 3.4,
+    sweep_rad: float = math.pi * 0.95,
+    segments: int = 36,
+) -> NodePath:
+    """Port of game_web/src/spells.ts arcGeometry(): tapered crescent Cleave slash mesh in XY plane."""
+    vdata = GeomVertexData(name, GeomVertexFormat.getV3n3c4t2(), Geom.UHStatic)
+    vw = GeomVertexWriter(vdata, "vertex")
+    nw = GeomVertexWriter(vdata, "normal")
+    cw = GeomVertexWriter(vdata, "color")
+    tw = GeomVertexWriter(vdata, "texcoord")
+    tris = GeomTriangles(Geom.UHStatic)
+
+    for i in range(segments + 1):
+        u = i / segments
+        ang = -sweep_rad * 0.5 + sweep_rad * u
+        thick = math.sin(u * math.pi)
+        ri = outer_r - (outer_r - inner_r) * (0.25 + 0.75 * thick)
+        ca, sa = math.cos(ang), math.sin(ang)
+        vw.addData3(sa * ri, ca * ri, 0.0)
+        nw.addData3(0.0, 0.0, 1.0)
+        cw.addData4(1.0, 1.0, 1.0, 1.0)
+        tw.addData2(u, 0.0)
+
+        vw.addData3(sa * outer_r, ca * outer_r, 0.0)
+        nw.addData3(0.0, 0.0, 1.0)
+        cw.addData4(1.0, 1.0, 1.0, 1.0)
+        tw.addData2(u, 1.0)
+
+    for i in range(segments):
+        b = i * 2
+        tris.addVertices(b, b + 1, b + 2)
+        tris.addVertices(b + 1, b + 3, b + 2)
+
+    geom = Geom(vdata)
+    geom.addPrimitive(tris)
+    node = GeomNode(name)
+    node.addGeom(geom)
+    np_out = NodePath(node)
+    np_out.setTwoSided(True)
+    return np_out
+
+
+def _smoothstep_scalar(e0: float, e1: float, x: float) -> float:
+    t = max(0.0, min(1.0, (x - e0) / max(1e-6, e1 - e0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+STREAM_HALF_WIDTH = 2.8
+
+
 class DeformableHighlandTerrain:
     """
-    Real 3D heightmap mesh of a Medieval Highland Valley with a winding cobblestone
-    King's Road and rolling emerald hills. Supports real-time 3D crater deformation
-    and elemental vertex-color scarring (fire craters, frost sheets, wildflower regrowth).
+    Sunlit Valley Terrain (ported from game_web/src/world/terrain.ts & ground.ts):
+    - Gentle spawn rise overlooking a sunlit emerald meadow
+    - Winding golden dirt paths + village/ruins branch trails
+    - Crystal valley stream channel with grassy banks & sandy pebble bed
+    - Real-time 3D bowl craters, Nature's Blessing regrowth, AND 72m Cleave canyon trenches!
     """
 
     def __init__(
         self,
-        nx: int = 108,
-        ny: int = 124,
-        width_x: float = 104.0,
-        length_y: float = 142.0,
-        y_start: float = -4.0,
+        nx: int = 128,
+        ny: int = 136,
+        width_x: float = 200.0,
+        length_y: float = 204.0,
+        y_start: float = -24.0,
     ) -> None:
         self.nx = nx
         self.ny = ny
@@ -255,71 +350,117 @@ class DeformableHighlandTerrain:
 
         self._base_heights: List[float] = [0.0] * (nx * ny)
         self._cur_heights: List[float] = [0.0] * (nx * ny)
-        self._base_colors: List[RGBA] = [(0.3, 0.6, 0.25, 1.0)] * (nx * ny)
-        self._cur_colors: List[RGBA] = [(0.3, 0.6, 0.25, 1.0)] * (nx * ny)
+        self._base_colors: List[RGBA] = [(0.34, 0.62, 0.24, 1.0)] * (nx * ny)
+        self._cur_colors: List[RGBA] = [(0.34, 0.62, 0.24, 1.0)] * (nx * ny)
 
-        self.vdata = GeomVertexData("highland_terrain", GeomVertexFormat.getV3n3c4t2(), Geom.UHDynamic)
-        self.vdata.setNumRows(nx * ny)
-        self.node_path = self._build_mesh()
+        self.vdata = GeomVertexData("highland_terrain", get_packed_v3n3c4t2_format(), Geom.UHDynamic)
+        self.vdata.uncleanSetNumRows(nx * ny)
+        self.node_path = self._build_mesh_fast()
 
     @staticmethod
     def road_center_x(world_y: float) -> float:
-        """Winding medieval King's Road S-curve through the valley."""
+        """Main winding sunlit dirt path through the valley."""
         return 5.6 * math.sin(world_y * 0.044 - 0.25)
+
+    @staticmethod
+    def stream_center_y(world_x: float) -> float:
+        """Winding crystal stream crossing the meadow behind the village & looping past the ruins."""
+        return 60.0 + 14.5 * math.sin(world_x * 0.038 + 0.55) + 4.0 * math.cos(world_x * 0.085)
+
+    @classmethod
+    def stream_info(cls, world_x: float, world_y: float) -> Tuple[float, float]:
+        """Return `(distance_to_stream_center, water_level_z)` at `(world_x, world_y)`."""
+        sy = cls.stream_center_y(world_x)
+        dydx = 14.5 * 0.038 * math.cos(world_x * 0.038 + 0.55) - 4.0 * 0.085 * math.sin(world_x * 0.085)
+        perp_d = abs(world_y - sy) / math.sqrt(1.0 + dydx * dydx)
+        water_z = 0.35 - 0.006 * max(-90.0, min(90.0, world_x))
+        return perp_d, water_z
+
+    @classmethod
+    def path_distance(cls, world_x: float, world_y: float) -> float:
+        """Distance to nearest dirt path (main valley road + branch to ruins/stargate + branch to cottage)."""
+        d_main = abs(world_x - cls.road_center_x(world_y))
+        if 24.0 <= world_y <= 58.0 and world_x >= -2.0:
+            target_y = 34.0 + (world_x / 36.0) * 14.0
+            d_main = min(d_main, abs(world_y - target_y))
+        if 20.0 <= world_y <= 52.0 and world_x <= 4.0:
+            target_y2 = 30.0 + (-world_x / 28.0) * 8.0
+            d_main = min(d_main, abs(world_y - target_y2))
+        return d_main
+
+    @classmethod
+    def grass_density(cls, world_x: float, world_y: float) -> float:
+        """0 on dirt paths and stream water, 1 in lush open meadow."""
+        pd = cls.path_distance(world_x, world_y)
+        sd, _ = cls.stream_info(world_x, world_y)
+        return _smoothstep_scalar(2.1, 3.6, pd) * _smoothstep_scalar(STREAM_HALF_WIDTH - 0.3, STREAM_HALF_WIDTH + 0.9, sd)
 
     @classmethod
     def sample_base_height(cls, world_x: float, world_y: float) -> float:
-        """Analytic height of the valley floor, road shoulders, and rolling hills."""
+        """Analytic height of the sunlit meadow, gentle spawn rise, stream bed, and outer hills."""
         rc = cls.road_center_x(world_y)
         dist_road = abs(world_x - rc)
 
-        # Smooth roadbed with slight crown
-        if dist_road <= 4.6:
-            return 0.08 * math.cos((dist_road / 4.6) * math.pi * 0.5)
-
-        slope_d = dist_road - 4.6
-        # Multi-octave rolling medieval highland hills
-        undulation = (
-            2.4 * math.sin(world_x * 0.09 + world_y * 0.055)
-            + 1.6 * math.cos(world_x * 0.14 - world_y * 0.07)
-            + 0.9 * math.sin(world_y * 0.13)
+        spawn_rise = 2.4 * math.exp(-((world_x * world_x) / (2.0 * 18.0 * 18.0) + (world_y * world_y) / (2.0 * 14.0 * 14.0)))
+        gentle = (
+            1.15 * math.sin(world_x * 0.055 + world_y * 0.042)
+            + 0.65 * math.cos(world_x * 0.11 - world_y * 0.068)
+            + 0.35 * math.sin(world_y * 0.12)
         )
-        hill_rise = min(19.5, (slope_d ** 1.28) * 0.24)
-        blend = min(1.0, slope_d / 7.0)
-        return max(0.0, hill_rise + undulation * blend)
+        slope_d = max(0.0, dist_road - 5.2)
+        outer_r = math.hypot(world_x, world_y - 54.0)
+        rim = _smoothstep_scalar(54.0, 108.0, outer_r) * (11.5 + 4.5 * math.sin(world_x * 0.07) * math.cos(world_y * 0.06))
+        hill_rise = min(18.5, (slope_d ** 1.24) * 0.13) + rim
+        road_blend = _smoothstep_scalar(2.6, 8.5, dist_road)
+        h = max(0.0, spawn_rise * (0.45 + 0.55 * road_blend) + hill_rise + gentle * road_blend)
+
+        sd, w_level = cls.stream_info(world_x, world_y)
+        if sd < STREAM_HALF_WIDTH + 9.0:
+            bank_blend = _smoothstep_scalar(STREAM_HALF_WIDTH + 0.8, STREAM_HALF_WIDTH + 9.0, sd)
+            h = (w_level + 0.42) + (h - (w_level + 0.42)) * bank_blend
+            bed = w_level - 1.05 - 0.30 * _smoothstep_scalar(STREAM_HALF_WIDTH * 0.85, 0.0, sd)
+            bed_blend = _smoothstep_scalar(STREAM_HALF_WIDTH + 0.8, STREAM_HALF_WIDTH - 0.7, sd)
+            bridge_keep = 1.0 - 0.75 * (1.0 - _smoothstep_scalar(2.4, 4.8, dist_road))
+            h += (bed - h) * bed_blend * bridge_keep
+
+        return h
 
     @classmethod
     def _compute_base_color(cls, world_x: float, world_y: float, h: float) -> RGBA:
-        rc = cls.road_center_x(world_y)
-        dist_road = abs(world_x - rc)
+        n = 0.5 + 0.5 * math.sin(world_x * 0.21 + world_y * 0.17)
+        m = 0.5 + 0.5 * math.cos(world_x * 0.055 - world_y * 0.062)
+        q = 0.5 + 0.5 * math.sin(world_x * 0.12 - world_y * 0.14 + 2.1)
 
-        if dist_road <= 4.25:
-            # Shibuya / Jujutsu Ward dark wet slate-asphalt avenue with painted center dashed line!
-            grain = 0.025 * math.sin(world_x * 3.1) * math.cos(world_y * 2.7)
-            center_dash = dist_road < 0.20 and (int(world_y * 0.35) % 2 == 0)
-            edge_line = 3.75 < dist_road < 3.98
-            if center_dash:
-                return (0.92, 0.78, 0.26, 1.0)
-            if edge_line:
-                return (0.78, 0.82, 0.90, 1.0)
-            return (0.20 + grain, 0.22 + grain, 0.28 + grain, 1.0)
-        if dist_road <= 4.85:
-            # Concrete sidewalk curb
-            return (0.50, 0.52, 0.58, 1.0)
+        # Lush vibrant sunlit Studio-Ghibli / game_web meadow green (compensating for detail texture modulation)
+        r = 0.34 + 0.16 * m + 0.07 * n
+        g = 0.72 + 0.14 * n + 0.06 * m
+        b = 0.24 + 0.06 * q
 
-        # Jujutsu High sanctuary cedar hills & twilight shrine grounds
-        patch = 0.5 + 0.5 * math.sin(world_x * 0.17 + world_y * 0.11)
-        sakura_tint = max(0.0, math.sin(world_x * 0.41) * math.cos(world_y * 0.37))
-        if h > 13.0:
-            rock_t = min(1.0, (h - 13.0) / 5.5)
-            r = 0.16 * (1 - rock_t) + 0.34 * rock_t
-            g = 0.38 * (1 - rock_t) + 0.34 * rock_t
-            b = 0.26 * (1 - rock_t) + 0.44 * rock_t
-            return (r, g, b, 1.0)
+        lime_k = _smoothstep_scalar(0.52, 0.88, m) * 0.46
+        r = r * (1.0 - lime_k) + 0.64 * lime_k
+        g = g * (1.0 - lime_k) + 0.82 * lime_k
+        b = b * (1.0 - lime_k) + 0.22 * lime_k
 
-        r = 0.12 + 0.09 * patch + 0.08 * sakura_tint
-        g = 0.34 + 0.14 * patch + 0.02 * sakura_tint
-        b = 0.22 + 0.08 * patch + 0.06 * sakura_tint
+        if h > 9.5:
+            rock_k = min(0.88, (h - 9.5) / 8.5)
+            r = r * (1.0 - rock_k) + 0.52 * rock_k
+            g = g * (1.0 - rock_k) + 0.51 * rock_k
+            b = b * (1.0 - rock_k) + 0.47 * rock_k
+
+        sd, _ = cls.stream_info(world_x, world_y)
+        bed_k = _smoothstep_scalar(STREAM_HALF_WIDTH + 0.9, STREAM_HALF_WIDTH - 0.5, sd)
+        if bed_k > 0.001:
+            r = r * (1.0 - bed_k) + (0.48 + 0.06 * n) * bed_k
+            g = g * (1.0 - bed_k) + (0.45 + 0.05 * n) * bed_k
+            b = b * (1.0 - bed_k) + 0.34 * bed_k
+
+        pd = cls.path_distance(world_x, world_y) + (n - 0.5) * 0.55
+        dirt_k = 1.0 - _smoothstep_scalar(1.65, 3.15, pd)
+        if dirt_k > 0.001:
+            r = r * (1.0 - dirt_k) + (0.74 + 0.05 * n) * dirt_k
+            g = g * (1.0 - dirt_k) + (0.63 + 0.05 * n) * dirt_k
+            b = b * (1.0 - dirt_k) + (0.44 + 0.04 * q) * dirt_k
+
         return (r, g, b, 1.0)
 
     def _grid_x(self, ix: int) -> float:
@@ -328,39 +469,62 @@ class DeformableHighlandTerrain:
     def _grid_y(self, iy: int) -> float:
         return self.y_start + iy * self.dy
 
-    def _build_mesh(self) -> NodePath:
-        vw = GeomVertexWriter(self.vdata, "vertex")
-        nw = GeomVertexWriter(self.vdata, "normal")
-        cw = GeomVertexWriter(self.vdata, "color")
-        tw = GeomVertexWriter(self.vdata, "texcoord")
+    def _build_mesh_fast(self) -> NodePath:
+        total = self.nx * self.ny
+        packed = np.empty((total, 12), dtype=np.float32)
 
         for iy in range(self.ny):
             wy = self._grid_y(iy)
+            row_off = iy * self.nx
             for ix in range(self.nx):
                 wx = self._grid_x(ix)
-                idx = iy * self.nx + ix
+                idx = row_off + ix
                 h = self.sample_base_height(wx, wy)
                 col = self._compute_base_color(wx, wy, h)
                 self._base_heights[idx] = h
                 self._cur_heights[idx] = h
                 self._base_colors[idx] = col
                 self._cur_colors[idx] = col
-                vw.addData3(wx, wy, h)
-                nw.addData3(0.0, 0.0, 1.0)
-                cw.addData4(*col)
-                tw.addData2(wx * 0.28, wy * 0.28)
+                packed[idx, 0] = wx
+                packed[idx, 1] = wy
+                packed[idx, 2] = h
+                packed[idx, 3:6] = (0.0, 0.0, 1.0)
+                packed[idx, 6:10] = col
+                packed[idx, 10] = wx * 0.28
+                packed[idx, 11] = wy * 0.28
 
-        self._recompute_normals_range(0, self.nx - 1, 0, self.ny - 1)
+        h_grid = packed[:, 2].reshape((self.ny, self.nx))
+        hl = np.pad(h_grid[:, :-1], ((0, 0), (1, 0)), mode="edge")
+        hr = np.pad(h_grid[:, 1:], ((0, 0), (0, 1)), mode="edge")
+        hd = np.pad(h_grid[:-1, :], ((1, 0), (0, 0)), mode="edge")
+        hu = np.pad(h_grid[1:, :], ((0, 1), (0, 0)), mode="edge")
+        nx_arr = (hl - hr) / (2.0 * self.dx)
+        ny_arr = (hd - hu) / (2.0 * self.dy)
+        n_len = np.sqrt(nx_arr * nx_arr + ny_arr * ny_arr + 1.0)
+        packed[:, 3] = (nx_arr / n_len).reshape(-1)
+        packed[:, 4] = (ny_arr / n_len).reshape(-1)
+        packed[:, 5] = (1.0 / n_len).reshape(-1)
+
+        self._base_packed_bytes = packed.tobytes()
+        self.vdata.modifyArray(0).modifyHandle().setData(self._base_packed_bytes)
+
+        iy_g, ix_g = np.meshgrid(np.arange(self.ny - 1, dtype=np.uint32), np.arange(self.nx - 1, dtype=np.uint32), indexing="ij")
+        i0 = (iy_g * self.nx + ix_g).reshape(-1)
+        i1 = i0 + 1
+        i2 = i0 + self.nx
+        i3 = i2 + 1
+        tri_idx = np.empty(len(i0) * 6, dtype=np.uint32)
+        tri_idx[0::6] = i0
+        tri_idx[1::6] = i1
+        tri_idx[2::6] = i2
+        tri_idx[3::6] = i1
+        tri_idx[4::6] = i3
+        tri_idx[5::6] = i2
 
         tris = GeomTriangles(Geom.UHStatic)
-        for iy in range(self.ny - 1):
-            for ix in range(self.nx - 1):
-                i0 = iy * self.nx + ix
-                i1 = i0 + 1
-                i2 = i0 + self.nx
-                i3 = i2 + 1
-                tris.addVertices(i0, i1, i2)
-                tris.addVertices(i1, i3, i2)
+        tris.setIndexType(Geom.NTUint32)
+        tris.modifyVertices().uncleanSetNumRows(len(tri_idx))
+        tris.modifyVertices().modifyHandle().setData(tri_idx.tobytes())
 
         geom = Geom(self.vdata)
         geom.addPrimitive(tris)
@@ -400,23 +564,10 @@ class DeformableHighlandTerrain:
         return (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty
 
     def reset_terrain(self) -> None:
-        """Restore all craters and elemental scars back to pristine highland valley."""
-        vw = GeomVertexRewriter(self.vdata, "vertex")
-        cw = GeomVertexRewriter(self.vdata, "color")
-        for iy in range(self.ny):
-            wy = self._grid_y(iy)
-            for ix in range(self.nx):
-                wx = self._grid_x(ix)
-                idx = iy * self.nx + ix
-                bh = self._base_heights[idx]
-                bc = self._base_colors[idx]
-                self._cur_heights[idx] = bh
-                self._cur_colors[idx] = bc
-                vw.setRow(idx)
-                vw.setData3(wx, wy, bh)
-                cw.setRow(idx)
-                cw.setData4(*bc)
-        self._recompute_normals_range(0, self.nx - 1, 0, self.ny - 1)
+        """Instant vectorized restore of all craters & Cleave trenches back to pristine valley."""
+        self._cur_heights = list(self._base_heights)
+        self._cur_colors = list(self._base_colors)
+        self.vdata.modifyArray(0).modifyHandle().setData(self._base_packed_bytes)
 
     def apply_spell_impact(
         self,
@@ -428,10 +579,7 @@ class DeformableHighlandTerrain:
         rim_color: RGBA,
         restore_height: bool = False,
     ) -> int:
-        """
-        Physically deform and/or paint the 3D terrain mesh around `(world_x, world_y)`.
-        Returns number of vertices modified.
-        """
+        """Physically deform and/or paint the 3D terrain mesh around `(world_x, world_y)`."""
         ix_min = max(0, int((world_x - radius + self.width_x * 0.5) / self.dx) - 1)
         ix_max = min(self.nx - 1, int((world_x + radius + self.width_x * 0.5) / self.dx) + 1)
         iy_min = max(0, int((world_y - radius - self.y_start) / self.dy) - 1)
@@ -456,18 +604,16 @@ class DeformableHighlandTerrain:
                 norm_d = dist / max(1e-4, radius)
 
                 if restore_height:
-                    # Nature's Blessing heals craters back toward natural hillside height
                     target_h = self._base_heights[idx]
                     new_h = self._cur_heights[idx] + (target_h - self._cur_heights[idx]) * (1.0 - norm_d * 0.6)
                 elif abs(crater_depth) > 1e-3:
-                    # Bowl-shaped crater depression with subtle raised ejecta rim
                     if norm_d < 0.76:
                         bowl = math.cos((norm_d / 0.76) * math.pi * 0.5)
                         delta = -crater_depth * bowl
                     else:
                         rim_t = (norm_d - 0.76) / 0.24
                         delta = crater_depth * 0.22 * math.sin(rim_t * math.pi)
-                    new_h = max(self._base_heights[idx] - 3.4, self._cur_heights[idx] + delta)
+                    new_h = max(self._base_heights[idx] - 4.8, self._cur_heights[idx] + delta)
                 else:
                     new_h = self._cur_heights[idx]
 
@@ -475,9 +621,82 @@ class DeformableHighlandTerrain:
                 vw.setRow(idx)
                 vw.setData3(wx, wy, new_h)
 
-                # Blend vertex color between inner magma/frost/bloom and outer scorched/snowy rim
                 paint = inner_color if norm_d < 0.48 else rim_color
                 strength = (1.0 - norm_d ** 1.4) * 0.85
+                old_c = self._cur_colors[idx]
+                nc = (
+                    old_c[0] * (1.0 - strength) + paint[0] * strength,
+                    old_c[1] * (1.0 - strength) + paint[1] * strength,
+                    old_c[2] * (1.0 - strength) + paint[2] * strength,
+                    1.0,
+                )
+                self._cur_colors[idx] = nc
+                cw.setRow(idx)
+                cw.setData4(*nc)
+
+        if modified > 0:
+            self._recompute_normals_range(ix_min - 1, ix_max + 1, iy_min - 1, iy_max + 1)
+        return modified
+
+    def apply_slash_trench(
+        self,
+        ax: float,
+        ay: float,
+        bx: float,
+        by: float,
+        width: float = 2.4,
+        depth: float = 2.1,
+        inner_color: RGBA = (0.18, 0.58, 0.92, 1.0),
+        rim_color: RGBA = (0.24, 0.18, 0.14, 1.0),
+    ) -> int:
+        """
+        Port of game_web/src/world/ground.ts addSlash(): carves a continuous 72m+ earth-rending
+        V-canyon trench with raised dirt shoulders along segment (ax, ay) -> (bx, by).
+        """
+        pad = width * 1.65
+        min_x, max_x = min(ax, bx) - pad, max(ax, bx) + pad
+        min_y, max_y = min(ay, by) - pad, max(ay, by) + pad
+        ix_min = max(0, int((min_x + self.width_x * 0.5) / self.dx) - 1)
+        ix_max = min(self.nx - 1, int((max_x + self.width_x * 0.5) / self.dx) + 1)
+        iy_min = max(0, int((min_y - self.y_start) / self.dy) - 1)
+        iy_max = min(self.ny - 1, int((max_y - self.y_start) / self.dy) + 1)
+        if ix_min > ix_max or iy_min > iy_max:
+            return 0
+
+        abx, aby = bx - ax, by - ay
+        ab_len2 = max(1e-5, abx * abx + aby * aby)
+
+        vw = GeomVertexRewriter(self.vdata, "vertex")
+        cw = GeomVertexRewriter(self.vdata, "color")
+        modified = 0
+
+        for iy in range(iy_min, iy_max + 1):
+            wy = self._grid_y(iy)
+            for ix in range(ix_min, ix_max + 1):
+                wx = self._grid_x(ix)
+                t = max(0.0, min(1.0, ((wx - ax) * abx + (wy - ay) * aby) / ab_len2))
+                px = ax + abx * t
+                py = ay + aby * t
+                dist = math.hypot(wx - px, wy - py)
+                if dist > pad:
+                    continue
+                modified += 1
+                idx = iy * self.nx + ix
+                end_taper = math.sin(min(1.0, min(t, 1.0 - t) * 7.0) * math.pi * 0.5)
+                u = dist / max(1e-4, width)
+                if u < 1.0:
+                    delta = -depth * (1.0 - u * u) * end_taper
+                else:
+                    rim_u = min(1.0, (u - 1.0) / 0.65)
+                    delta = depth * 0.24 * math.sin(rim_u * math.pi) * end_taper
+
+                new_h = max(self._base_heights[idx] - 5.2, self._cur_heights[idx] + delta)
+                self._cur_heights[idx] = new_h
+                vw.setRow(idx)
+                vw.setData3(wx, wy, new_h)
+
+                paint = inner_color if u < 0.52 else rim_color
+                strength = max(0.0, 1.0 - (dist / pad) ** 1.3) * 0.88 * max(0.25, end_taper)
                 old_c = self._cur_colors[idx]
                 nc = (
                     old_c[0] * (1.0 - strength) + paint[0] * strength,

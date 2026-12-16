@@ -34,23 +34,28 @@ SKY_DOME_FRAG = """#version 150
 in vec3 v_dir;
 uniform float u_time;
 uniform float u_domain_void;
+uniform vec3 u_zenith;
+uniform vec3 u_mid;
+uniform vec3 u_haze;
+uniform vec3 u_sun_dir;
+uniform vec3 u_sun_tint;
+uniform float u_stars;
+uniform float u_cloud_bright;
 out vec4 fragColor;
 
 float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
 float vnoise2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+        f.y
+    );
 }
 
 float fbm(vec2 p) {
@@ -58,7 +63,7 @@ float fbm(vec2 p) {
     float amp = 0.5;
     for (int i = 0; i < 5; i++) {
         v += amp * vnoise2(p);
-        p *= 2.04;
+        p = p * 2.03 + vec2(1.7, 9.2);
         amp *= 0.5;
     }
     return v;
@@ -66,52 +71,61 @@ float fbm(vec2 p) {
 
 void main() {
     vec3 d = normalize(v_dir);
-    float elev = clamp(d.z, -0.15, 1.0);
+    float elev = d.z;
+    vec3 sdir = normalize(u_sun_dir);
 
-    // JJK "Emerge from darkness, blacker than darkness" Curtain (Tobari) Twilight Sky
-    vec3 zenith = vec3(0.03, 0.04, 0.14);
-    vec3 mid_sky = vec3(0.11, 0.14, 0.34);
-    vec3 horizon = vec3(0.32, 0.18, 0.46);
+    vec3 col = mix(u_haze, u_mid, smoothstep(0.0, 0.28, elev));
+    col = mix(col, u_zenith, smoothstep(0.22, 0.95, elev));
 
-    vec3 sky = mix(horizon, mid_sky, smoothstep(-0.04, 0.30, elev));
-    sky = mix(sky, zenith, smoothstep(0.24, 0.88, elev));
+    float sd = max(dot(d, sdir), 0.0);
+    col += u_sun_tint * (pow(sd, 6.0) * 0.26 + pow(sd, 64.0) * 0.48);
+    col += (u_sun_tint * 1.45) * smoothstep(0.9988, 0.9996, sd);
 
-    // Luminous Cursed Moon & Six-Eyes azure-violet corona
-    vec3 moon_dir = normalize(vec3(0.12, 0.92, 0.36));
-    float moon_dot = max(0.0, dot(d, moon_dir));
-    sky += vec3(0.35, 0.52, 0.98) * pow(moon_dot, 8.0) * 0.48;
-    sky += vec3(0.75, 0.88, 1.0) * pow(moon_dot, 160.0) * 1.45;
-    sky += vec3(0.98, 0.99, 1.0) * smoothstep(0.9982, 0.9994, moon_dot) * 1.9;
-
-    // Subtle Curtain Barrier (Tobari) geometric veil lines high overhead
-    if (elev > 0.08) {
-        vec2 veil_uv = d.xy / (elev + 0.35) * 9.0;
-        float grid = abs( fract(veil_uv.x) - 0.5 ) < 0.018 || abs( fract(veil_uv.y) - 0.5 ) < 0.018 ? 1.0 : 0.0;
-        sky += vec3(0.18, 0.42, 0.85) * grid * 0.08 * smoothstep(0.08, 0.55, elev);
+    // Twinkling stars in Enchanted Twilight & alien dimensions!
+    if (u_stars > 0.01 && elev > 0.05) {
+        vec2 suv = d.xy / (elev + 0.35) * 82.0;
+        vec2 cell = floor(suv);
+        float rnd = hash21(cell);
+        if (rnd > 0.962) {
+            vec2 f = fract(suv) - 0.5;
+            float dist = length(f);
+            float twinkle = 0.55 + 0.45 * sin(u_time * (2.5 + rnd * 4.0) + rnd * 60.0);
+            float star = smoothstep(0.22, 0.03, dist) * twinkle * smoothstep(0.05, 0.35, elev) * u_stars;
+            col += vec3(0.95, 0.96, 1.25) * star * 1.35;
+        }
     }
 
-    // Drifting cursed-energy nebula clouds
-    if (elev > 0.02) {
-        vec2 uv = d.xy / (elev + 0.22) * 2.4;
-        uv.x += u_time * 0.018;
-        uv.y -= u_time * 0.008;
-        float n = fbm(uv);
-        float cloud = smoothstep(0.48, 0.82, n) * smoothstep(0.02, 0.18, elev);
-        vec3 cloud_lit = mix(vec3(0.18, 0.20, 0.38), vec3(0.55, 0.68, 0.98), pow(moon_dot, 3.0) * 0.8 + 0.2);
-        sky = mix(sky, cloud_lit, cloud * 0.62);
+    // Sunlit volumetric cumulus clouds drifting across the valley
+    if (elev > 0.0) {
+        vec2 uv = d.xy / (elev + 0.14) * 1.15 + vec2(u_time * 0.006, u_time * 0.0025);
+        float base = fbm(uv * 1.1);
+        float detail = fbm(uv * 4.2 + 3.1);
+        float n = base * 0.78 + detail * 0.32;
+        float cover = smoothstep(0.54, 0.78, n);
+        vec2 to_sun = normalize(sdir.xy + vec2(1e-4)) * 0.05;
+        float lit = clamp((n - (fbm((uv + to_sun) * 1.1) * 0.78 + detail * 0.32)) * 6.0 + 0.6, 0.0, 1.0);
+        vec3 cloud_shadow = mix(vec3(0.22, 0.20, 0.36), vec3(0.74, 0.80, 0.92), u_cloud_bright);
+        vec3 cloud_lit = mix(vec3(0.48, 0.42, 0.70), min(vec3(1.0), u_sun_tint * 1.15), u_cloud_bright);
+        vec3 cloud = mix(cloud_shadow, cloud_lit, lit);
+        float fade = smoothstep(0.02, 0.22, elev);
+        col = mix(col, cloud, cover * fade * 0.90);
+        col = mix(col, u_haze, (1.0 - smoothstep(0.0, 0.12, elev)) * 0.52);
+    } else {
+        col = u_haze;
     }
 
     // Domain Expansion: UNLIMITED VOID cosmic event horizon override!
     if (u_domain_void > 0.01) {
         vec3 void_bg = vec3(0.01, 0.01, 0.03);
-        float ring_dist = abs(moon_dot - 0.94);
+        float ring_dist = abs(sd - 0.94);
         float bh_ring = exp(-ring_dist * 48.0);
         float streak = fbm(d.xy * 18.0 + vec2(u_time * 0.4, 0.0));
-        vec3 void_col = void_bg + vec3(0.95, 0.98, 1.0) * bh_ring * 1.6 + vec3(0.28, 0.55, 1.0) * pow(streak, 3.0) * 0.85;
-        sky = mix(sky, void_col, clamp(u_domain_void, 0.0, 1.0));
+        vec3 void_col = void_bg + vec3(0.95, 0.98, 1.0) * bh_ring * 1.5 + vec3(0.28, 0.55, 1.0) * pow(streak, 3.0) * 0.85;
+        col = mix(col, void_col, clamp(u_domain_void, 0.0, 1.0));
     }
 
-    fragColor = vec4(sky, 1.0);
+    col = col / (1.0 + col * 0.18);
+    fragColor = vec4(col, 1.0);
 }
 """
 
@@ -274,6 +288,384 @@ void main() {
 }
 """
 
+UV_QUAD_VERT = """#version 150
+in vec4 p3d_Vertex;
+in vec2 p3d_MultiTexCoord0;
+uniform mat4 p3d_ModelViewProjectionMatrix;
+out vec2 v_uv;
+void main() {
+    v_uv = p3d_MultiTexCoord0;
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+}
+"""
+
+SIGIL_FRAG = """#version 150
+in vec2 v_uv;
+uniform vec4 u_color;
+uniform float u_alpha;
+uniform float u_time;
+out vec4 fragColor;
+
+float sdSegment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+void main() {
+    vec2 p = (v_uv - 0.5) * 2.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float a = atan(p.y, p.x);
+
+    float outerRing = smoothstep(0.034, 0.008, abs(r - 0.94));
+    float midRing = smoothstep(0.026, 0.006, abs(r - 0.78));
+    float innerRing = smoothstep(0.026, 0.006, abs(r - 0.46));
+    float coreRing = smoothstep(0.022, 0.005, abs(r - 0.22));
+
+    float runeBand = smoothstep(0.79, 0.81, r) * smoothstep(0.93, 0.91, r);
+    float ticks = smoothstep(0.3, 0.7, sin(a * 24.0 + u_time * 2.2) * cos(a * 12.0 - r * 28.0));
+    float runes = runeBand * ticks * 0.9;
+
+    float rot1 = a + u_time * 0.65;
+    float rot2 = a - u_time * 0.55;
+    vec2 p1 = vec2(cos(rot1), sin(rot1)) * r;
+    vec2 p2 = vec2(cos(rot2), sin(rot2)) * r;
+    float star = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float th = float(i) * 2.0943951;
+        float th2 = th + 2.0943951;
+        vec2 v0 = vec2(cos(th), sin(th)) * 0.76;
+        vec2 v1 = vec2(cos(th2), sin(th2)) * 0.76;
+        star = max(star, smoothstep(0.025, 0.006, sdSegment(p1, v0, v1)));
+        vec2 u0 = vec2(cos(th + 1.0471975), sin(th + 1.0471975)) * 0.76;
+        vec2 u1 = vec2(cos(th2 + 1.0471975), sin(th2 + 1.0471975)) * 0.76;
+        star = max(star, smoothstep(0.025, 0.006, sdSegment(p2, u0, u1)));
+    }
+    float petal = smoothstep(0.022, 0.006, abs(r - (0.34 + 0.09 * cos(a * 8.0 - u_time * 1.4))));
+    float fill = (1.0 - smoothstep(0.0, 0.95, r)) * 0.14;
+    float glow = outerRing * 1.3 + midRing * 1.1 + innerRing + coreRing + runes + star * 1.15 + petal * 0.85 + fill;
+    vec3 col = mix(u_color.rgb, vec3(1.0, 0.97, 0.86), clamp(outerRing + star * 0.45, 0.0, 1.0));
+    fragColor = vec4(col, clamp(glow * u_alpha, 0.0, 1.0));
+}
+"""
+
+ACCRETION_FRAG = """#version 150
+in vec2 v_uv;
+uniform float u_time;
+uniform float u_alpha;
+out vec4 fragColor;
+
+void main() {
+    vec2 p = (v_uv - 0.5) * 2.0;
+    float r = length(p);
+    if (r < 0.34 || r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float swirl1 = sin(ang * 4.0 - r * 14.0 + u_time * 5.2) * 0.5 + 0.5;
+    float swirl2 = sin(ang * 9.0 + r * 22.0 - u_time * 7.8) * 0.5 + 0.5;
+    float ring = smoothstep(0.34, 0.44, r) * smoothstep(1.0, 0.55, r);
+    float photonRing = smoothstep(0.058, 0.0, abs(r - 0.41));
+    vec3 outerCol = mix(vec3(0.45, 0.16, 1.0), vec3(0.20, 0.85, 1.0), swirl1);
+    vec3 innerCol = vec3(1.0, 0.72, 1.0);
+    vec3 col = mix(outerCol, innerCol, photonRing * 0.85 + swirl2 * 0.35);
+    col += vec3(1.0, 0.88, 1.0) * photonRing * 0.75;
+    float a = clamp((ring * (0.45 + 0.55 * swirl1) + photonRing) * u_alpha, 0.0, 1.0);
+    fragColor = vec4(col, a);
+}
+"""
+
+SLASH_ARC_FRAG = """#version 150
+in vec2 v_uv;
+uniform vec4 u_color;
+uniform float u_alpha;
+out vec4 fragColor;
+
+void main() {
+    float edge = smoothstep(0.0, 0.25, v_uv.y) * smoothstep(1.0, 0.55, v_uv.y);
+    float core = smoothstep(0.55, 0.95, v_uv.y) * smoothstep(1.0, 0.88, v_uv.y);
+    float along = smoothstep(0.0, 0.45, v_uv.x) * smoothstep(1.0, 0.84, v_uv.x);
+    vec3 c = u_color.rgb * edge + vec3(1.0, 0.98, 1.0) * core * 1.15;
+    fragColor = vec4(c, clamp((edge * 0.75 + core) * along * u_alpha, 0.0, 1.0));
+}
+"""
+
+CLEFT_FRAG = """#version 150
+in vec2 v_uv;
+uniform vec4 u_color;
+uniform float u_alpha;
+out vec4 fragColor;
+
+void main() {
+    float across = 1.0 - abs(v_uv.y - 0.5) * 2.0;
+    float along = sin(v_uv.x * 3.14159265);
+    float core = pow(max(0.0, across), 3.0) * along;
+    vec3 c = mix(u_color.rgb, vec3(1.0, 0.98, 1.0), core);
+    fragColor = vec4(c, clamp(pow(max(0.0, across), 1.35) * along * u_alpha, 0.0, 1.0));
+}
+"""
+
+WATERFALL_FRAG = """#version 150
+in vec2 v_uv;
+uniform float u_time;
+uniform vec3 u_col_a;
+uniform vec3 u_col_b;
+out vec4 fragColor;
+
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void main() {
+    float edge = smoothstep(0.0, 0.24, v_uv.x) * smoothstep(1.0, 0.76, v_uv.x);
+    float fadeBot = smoothstep(0.0, 0.34, v_uv.y);
+    float fadeTop = smoothstep(1.0, 0.90, v_uv.y);
+    float s1 = n2(vec2(v_uv.x * 8.0, v_uv.y * 14.0 + u_time * 2.8));
+    float s2 = n2(vec2(v_uv.x * 16.0 + 3.1, v_uv.y * 26.0 + u_time * 4.8));
+    float foam = smoothstep(0.46, 0.86, s1 * 0.6 + s2 * 0.55);
+    vec3 col = mix(u_col_a, u_col_b, foam);
+    col += u_col_b * (1.0 - smoothstep(0.0, 0.42, v_uv.y)) * 0.18;
+    float alpha = edge * fadeBot * fadeTop * (0.48 + foam * 0.38);
+    fragColor = vec4(col, alpha);
+}
+"""
+
+PORTAL_VORTEX_FRAG = """#version 150
+in vec2 v_uv;
+uniform float u_time;
+uniform float u_prox;
+uniform vec3 u_col_a;
+uniform vec3 u_col_b;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+void main() {
+    vec2 p = (v_uv - 0.5) * 2.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+
+    float spin = u_time * (1.6 + u_prox * 2.8);
+    float twist = ang + 4.8 * (1.0 - r) - spin;
+    float arm1 = 0.5 + 0.5 * sin(twist * 3.0 + sin(r * 9.0 - u_time * 2.4));
+    float arm2 = 0.5 + 0.5 * cos(twist * 5.0 - r * 12.0 + u_time * 3.2);
+    float nebula = smoothstep(0.18, 0.92, arm1 * 0.62 + arm2 * 0.48);
+
+    vec3 abyss = vec3(0.03, 0.02, 0.09);
+    vec3 swirl = mix(u_col_a, u_col_b, arm2) * (0.38 + nebula * 0.72);
+    float centerDepth = smoothstep(0.0, 0.52, r);
+    vec3 col = mix(abyss, swirl, 0.32 + centerDepth * 0.68);
+
+    vec2 starUv = vec2(ang * 3.8 + r * 2.5 - u_time * 0.35, r * 11.0 - u_time * 0.9);
+    vec2 cell = floor(starUv);
+    vec2 f = fract(starUv) - 0.5;
+    float h = hash21(cell);
+    if (h > 0.76) {
+        float twinkle = 0.5 + 0.5 * sin(u_time * 5.0 + h * 40.0);
+        float s = smoothstep(0.24, 0.02, length(f)) * twinkle;
+        col += mix(u_col_b, vec3(1.0, 0.96, 0.88), 0.55) * s * 0.95;
+    }
+
+    float rim = smoothstep(0.74, 0.94, r) * (1.0 - smoothstep(0.94, 1.0, r));
+    col += mix(u_col_a, u_col_b, 0.5 + 0.5 * sin(ang * 6.0 + u_time * 4.0)) * rim * (0.95 + u_prox * 0.55);
+    float pulse = pow(0.5 + 0.5 * sin(r * 16.0 - u_time * (4.0 + u_prox * 5.0)), 4.0) * u_prox;
+    col += u_col_b * pulse * 0.35 * (1.0 - r * 0.5);
+    float alpha = smoothstep(1.0, 0.88, r) * (0.86 + rim * 0.14);
+    fragColor = vec4(min(col, vec3(1.0)), alpha);
+}
+"""
+
+WATER_STREAM_VERT = """#version 150
+in vec4 p3d_Vertex;
+in vec2 p3d_MultiTexCoord0;
+in vec4 p3d_Color;
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform mat4 p3d_ModelMatrix;
+out vec2 v_uv;
+out vec2 v_flow;
+out vec3 v_world;
+void main() {
+    v_uv = p3d_MultiTexCoord0;
+    v_flow = p3d_Color.rg * 2.0 - 1.0;
+    vec4 wp = p3d_ModelMatrix * p3d_Vertex;
+    v_world = wp.xyz;
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+}
+"""
+
+WATER_STREAM_FRAG = """#version 150
+in vec2 v_uv;
+in vec2 v_flow;
+in vec3 v_world;
+uniform float u_time;
+uniform vec3 u_cam_pos;
+uniform vec3 u_sun_dir;
+uniform vec3 u_deep;
+uniform vec3 u_shallow;
+uniform vec3 u_sky;
+uniform vec3 u_foam;
+uniform vec3 u_fog_col;
+uniform float u_fog_density;
+out vec4 fragColor;
+
+float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wn(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float ripples(vec2 p) {
+    return wn(p) * 0.55 + wn(p * 2.3 + 7.1) * 0.3 + wn(p * 5.1 - 3.7) * 0.15;
+}
+void main() {
+    float across = abs(v_uv.x);
+    vec2 fp = vec2(v_uv.x * 2.2, v_uv.y * 0.55 - u_time * 0.9);
+    vec2 fp2 = vec2(v_uv.x * 3.1 + 4.0, v_uv.y * 0.9 - u_time * 1.4);
+    float h = ripples(fp) * 0.6 + ripples(fp2) * 0.4;
+    float e = 0.08;
+    float hx = ripples(fp + vec2(e, 0.0)) * 0.6 + ripples(fp2 + vec2(e, 0.0)) * 0.4;
+    float hy = ripples(fp + vec2(0.0, e)) * 0.6 + ripples(fp2 + vec2(0.0, e)) * 0.4;
+    vec2 flowDir = normalize(v_flow + vec2(1e-4));
+    vec2 lateral = vec2(-flowDir.y, flowDir.x);
+    vec2 slope = lateral * (h - hx) * 2.4 + flowDir * (h - hy) * 1.8;
+    float crest = sin(v_uv.y * 12.0 - u_time * 2.6 + 5.0 * h);
+    slope += flowDir * crest * 0.05;
+    vec3 n = normalize(vec3(slope.x, slope.y, 1.0));
+
+    vec3 viewDir = normalize(u_cam_pos - v_world);
+    float shallow = smoothstep(0.24, 0.82, across);
+    vec3 col = mix(u_deep, u_shallow, shallow);
+    col *= 0.85 + 0.30 * h;
+
+    float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.4);
+    col = mix(col, u_sky, clamp(fres * 0.74 + 0.09, 0.0, 1.0));
+
+    vec3 sdir = normalize(u_sun_dir);
+    vec3 r = reflect(-sdir, n);
+    float glintSharp = pow(max(dot(r, viewDir), 0.0), 180.0) * 1.4;
+    float glintSoft = pow(max(dot(r, viewDir), 0.0), 32.0) * 0.28;
+    col += vec3(1.0, 0.95, 0.82) * (glintSharp + glintSoft);
+
+    float streak = smoothstep(0.68, 0.90, wn(vec2(v_uv.x * 6.5, v_uv.y * 0.28 - u_time * 1.15)));
+    col += vec3(0.38, 0.68, 0.82) * streak * smoothstep(0.15, 0.95, crest) * 0.24;
+
+    float foam = smoothstep(0.66, 0.95, across + (h - 0.5) * 0.38);
+    col = mix(col, u_foam, foam * smoothstep(0.38, 0.72, h) * 0.76);
+
+    float dist = length(u_cam_pos - v_world);
+    float fog_f = 1.0 - exp(-pow(dist * u_fog_density, 2.0));
+    col = mix(col, u_fog_col, clamp(fog_f, 0.0, 1.0));
+
+    float alpha = mix(0.92, 0.56, shallow) * (1.0 - smoothstep(0.90, 1.0, across));
+    fragColor = vec4(min(col, vec3(1.0)), alpha);
+}
+"""
+
+GRASS_WIND_VERT = """#version 150
+in vec4 p3d_Vertex;
+in vec3 p3d_Normal;
+in vec4 p3d_Color;
+in vec2 p3d_MultiTexCoord0;
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform float u_time;
+uniform vec3 u_player;
+uniform vec4 u_blast0;
+uniform vec4 u_blast1;
+uniform vec4 u_blast2;
+uniform vec4 u_blast3;
+out vec4 v_col;
+out vec2 v_uv;
+out vec3 v_norm;
+out vec3 v_world;
+
+void applyBlast(vec4 b, vec2 base_xy, inout vec2 push) {
+    if (b.w <= 0.001) return;
+    vec2 d = base_xy - b.xy;
+    float l = length(d);
+    if (l < b.z) {
+        push += normalize(d + vec2(1e-4)) * (1.0 - smoothstep(b.z * 0.45, b.z, l)) * b.w * 1.35;
+    }
+}
+
+void main() {
+    float h = clamp(p3d_MultiTexCoord0.y, 0.0, 1.0);
+    vec3 wp = p3d_Vertex.xyz;
+    vec2 base_xy = wp.xy;
+
+    // Wind front & local flutter across the valley meadow (game_web/src/world/grass.ts)
+    float front = dot(base_xy, vec2(0.34, 0.22)) - u_time * 2.1;
+    float gust = smoothstep(-0.52, 0.94, sin(front));
+    float flutter = sin(dot(base_xy, vec2(1.9, -1.3)) - u_time * 4.4);
+    vec2 push = vec2(0.55, 0.28) * (0.10 + 0.36 * gust + 0.08 * flutter);
+
+    // Flatten blades gently around the player & spell shockwaves!
+    vec2 to_p = base_xy - u_player.xy;
+    float pd = length(to_p);
+    if (pd < 2.2) {
+        push += normalize(to_p + vec2(1e-4)) * (1.0 - smoothstep(0.35, 2.2, pd)) * 0.85;
+    }
+    applyBlast(u_blast0, base_xy, push);
+    applyBlast(u_blast1, base_xy, push);
+    applyBlast(u_blast2, base_xy, push);
+    applyBlast(u_blast3, base_xy, push);
+
+    float bend = min(length(push), 1.25) * h * h;
+    vec2 dir = normalize(push + vec2(1e-5));
+    wp.xy += dir * bend * 0.85;
+    wp.z -= bend * 0.26;
+
+    v_world = wp;
+    v_col = p3d_Color;
+    v_uv = p3d_MultiTexCoord0;
+    v_norm = normalize(mix(p3d_Normal, vec3(0.0, 0.0, 1.0), 0.58));
+    gl_Position = p3d_ModelViewProjectionMatrix * vec4(wp, 1.0);
+}
+"""
+
+GRASS_WIND_FRAG = """#version 150
+in vec4 v_col;
+in vec2 v_uv;
+in vec3 v_norm;
+in vec3 v_world;
+uniform vec3 u_cam_pos;
+uniform vec3 u_sun_dir;
+uniform vec3 u_tint;
+uniform vec3 u_fog_col;
+uniform float u_fog_density;
+out vec4 fragColor;
+
+void main() {
+    float h = clamp(v_uv.y, 0.0, 1.0);
+    vec3 sdir = normalize(u_sun_dir);
+    vec3 viewDir = normalize(u_cam_pos - v_world);
+    vec3 n = normalize(v_norm);
+
+    float wrap = 0.55;
+    float ndl = clamp((dot(n, sdir) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    float ao = mix(0.46, 1.08, h);
+    vec3 albedo = v_col.rgb * u_tint * ao;
+
+    // Subsurface sunlit translucency + morning dew specular glint
+    float back = clamp((dot(viewDir, -sdir) + 0.45) / 1.45, 0.0, 1.0);
+    vec3 col = albedo * (0.44 + 0.72 * ndl);
+    col += albedo * vec3(1.0, 0.92, 0.68) * back * back * 0.34 * h;
+    vec3 hv = normalize(sdir + viewDir);
+    float dew = pow(max(dot(n, hv), 0.0), 48.0) * 0.18 * smoothstep(0.45, 1.0, h);
+    col += vec3(1.0, 0.96, 0.85) * dew;
+
+    float dist = length(u_cam_pos - v_world);
+    float fog_f = 1.0 - exp(-pow(dist * u_fog_density, 2.0));
+    col = mix(col, u_fog_col, clamp(fog_f, 0.0, 1.0));
+    fragColor = vec4(min(col, vec3(1.0)), 1.0);
+}
+"""
+
 
 class HDAssetLibrary:
     """Cached GPU GLSL shaders, procedural HD mipmapped textures, and specular Materials."""
@@ -284,6 +676,14 @@ class HDAssetLibrary:
         self.sky_shader = Shader.make(Shader.SL_GLSL, vertex=SKY_DOME_VERT, fragment=SKY_DOME_FRAG)
         self.plasma_shader = Shader.make(Shader.SL_GLSL, vertex=PLASMA_ORB_VERT, fragment=PLASMA_ORB_FRAG)
         self.energy_shader = Shader.make(Shader.SL_GLSL, vertex=ENERGY_FLOW_VERT, fragment=ENERGY_FLOW_FRAG)
+        self.sigil_shader = Shader.make(Shader.SL_GLSL, vertex=UV_QUAD_VERT, fragment=SIGIL_FRAG)
+        self.accretion_shader = Shader.make(Shader.SL_GLSL, vertex=UV_QUAD_VERT, fragment=ACCRETION_FRAG)
+        self.slash_shader = Shader.make(Shader.SL_GLSL, vertex=UV_QUAD_VERT, fragment=SLASH_ARC_FRAG)
+        self.cleft_shader = Shader.make(Shader.SL_GLSL, vertex=UV_QUAD_VERT, fragment=CLEFT_FRAG)
+        self.waterfall_shader = Shader.make(Shader.SL_GLSL, vertex=UV_QUAD_VERT, fragment=WATERFALL_FRAG)
+        self.portal_shader = Shader.make(Shader.SL_GLSL, vertex=UV_QUAD_VERT, fragment=PORTAL_VORTEX_FRAG)
+        self.water_shader = Shader.make(Shader.SL_GLSL, vertex=WATER_STREAM_VERT, fragment=WATER_STREAM_FRAG)
+        self.grass_shader = Shader.make(Shader.SL_GLSL, vertex=GRASS_WIND_VERT, fragment=GRASS_WIND_FRAG)
 
         self.textures: Dict[str, Texture] = {}
         self.materials: Dict[str, Material] = {}
@@ -482,3 +882,37 @@ def apply_energy_flow_shader(
     if additive:
         node.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
         node.setDepthWrite(False)
+
+
+def apply_sigil_shader(
+    node: NodePath,
+    color_rgba: Tuple[float, float, float, float] = (1.0, 0.78, 0.25, 1.0),
+    alpha: float = 0.9,
+) -> None:
+    """Attach game_web's rotating dual-hexagram arcane rune circle shader to a horizontal UV quad."""
+    lib = HDAssetLibrary.get()
+    node.setShader(lib.sigil_shader)
+    node.setShaderInput("u_color", Vec4(*color_rgba))
+    node.setShaderInput("u_alpha", float(alpha))
+    node.setShaderInput("u_time", 0.0)
+    node.setTwoSided(True)
+    node.setLightOff(1)
+    node.setFogOff(1)
+    node.setTransparency(TransparencyAttrib.MAlpha)
+    node.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
+    node.setDepthWrite(False)
+
+
+def apply_accretion_shader(node: NodePath, alpha: float = 1.0) -> None:
+    """Attach game_web's relativistic Black Hole accretion disk & photon-ring shader."""
+    lib = HDAssetLibrary.get()
+    node.setShader(lib.accretion_shader)
+    node.setShaderInput("u_time", 0.0)
+    node.setShaderInput("u_alpha", float(alpha))
+    node.setTwoSided(True)
+    node.setLightOff(1)
+    node.setFogOff(1)
+    node.setTransparency(TransparencyAttrib.MAlpha)
+    node.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
+    node.setDepthWrite(False)
+

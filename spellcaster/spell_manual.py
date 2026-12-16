@@ -103,9 +103,10 @@ class SpellManualUI:
         "GOJO",
         "SUKUNA",
         "YUJI",
+        "ARCANE",
         "CHARGEABLE",
     )
-    _TAB_SORCERER = {1: "GOJO", 2: "SUKUNA", 3: "YUJI"}
+    _TAB_SORCERER = {1: "GOJO", 2: "SUKUNA", 3: "YUJI", 4: "ARCANE"}
 
     def __init__(self, width: int, height: int) -> None:
         self.width = width
@@ -128,7 +129,7 @@ class SpellManualUI:
         who = self._TAB_SORCERER.get(self.tab_index)
         if who is not None:
             return [sp for sp in SPELLS_BY_GESTURE.values() if sp.sorcerer == who]
-        if self.tab_index == 4:
+        if self.tab_index == 5:
             return [sp for sp in SPELLS_BY_GESTURE.values() if sp.is_chargeable]
         return list(SPELLS_BY_GESTURE.values())
 

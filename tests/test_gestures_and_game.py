@@ -79,16 +79,16 @@ class TestGestureClassification(unittest.TestCase):
             ((False, True, False, False, False), GestureType.POINT, GestureType.POINT),
             ((True, True, False, False, False), GestureType.L_SIGN, GestureType.L_SIGN),
             ((False, True, True, False, False), GestureType.PEACE, GestureType.PEACE),
-            ((False, True, True, True, False), GestureType.THREE_FINGERS, GestureType.UNKNOWN),
+            ((False, True, True, True, False), GestureType.THREE_FINGERS, GestureType.THREE_FINGERS),
             ((True, True, True, True, True), GestureType.OPEN_PALM, GestureType.OPEN_PALM),
             ((False, False, False, False, False), GestureType.FIST, GestureType.FIST),
             # Canon Hollow Purple sign: index + pinky extended, rest folded
             ((False, True, False, False, True), GestureType.HORNS, GestureType.STAR_PINCH),
             ((True, False, False, False, False), GestureType.THUMBS_UP, GestureType.THUMBS_UP),
-            ((True, False, False, False, True), GestureType.SHAKA, GestureType.UNKNOWN),
+            ((True, False, False, False, True), GestureType.SHAKA, GestureType.SHAKA),
             ((True, True, False, False, True), GestureType.SPIDER, GestureType.STAR_PINCH),
             ((False, False, True, True, True), GestureType.STAR_PINCH, GestureType.STAR_PINCH),
-            ((False, False, False, False, True), GestureType.PINKY_SPARK, GestureType.UNKNOWN),
+            ((False, False, False, False, True), GestureType.PINKY_SPARK, GestureType.PINKY_SPARK),
             ((False, False, True, True, False), GestureType.CLAW_THORN, GestureType.CLAW_THORN),
         ]
         for flags, expected_pose, expected_tech in cases:
@@ -100,7 +100,7 @@ class TestGestureClassification(unittest.TestCase):
                 self.assertEqual(technique_for_pose(gesture), expected_tech)
                 if expected_tech != GestureType.UNKNOWN:
                     spec = SPELLS_BY_GESTURE[expected_tech]
-                    self.assertIn(spec.sorcerer, ("GOJO", "SUKUNA", "YUJI"))
+                    self.assertIn(spec.sorcerer, ("GOJO", "SUKUNA", "YUJI", "ARCANE"))
                     self.assertEqual(spec.mana_cost, 0.0)
 
         # Gojo's Unlimited Void sign: middle finger crossed over the index finger
@@ -131,6 +131,8 @@ class TestGestureClassification(unittest.TestCase):
             ((GestureType.POINT, GestureType.OPEN_PALM), GestureType.FIRESTORM_FUSION),
             ((GestureType.SPIDER, GestureType.SPIDER), GestureType.DUAL_SPIDER),
             ((GestureType.THUMBS_UP, GestureType.THUMBS_UP), GestureType.SOLAR_SPIRIT),
+            ((GestureType.SHAKA, GestureType.SHAKA), GestureType.VENOM_MIASMA),
+            ((GestureType.THREE_FINGERS, GestureType.THREE_FINGERS), GestureType.ARCANE_ZENITH),
         ]
         for (g1, g2), expected_fusion in fusion_pairs:
             self.assertEqual(resolve_dual_hand_gesture(g1, g2), expected_fusion)
@@ -139,8 +141,8 @@ class TestGestureClassification(unittest.TestCase):
         # Unlimited Void works with the crossed-finger sign on either hand
         self.assertEqual(resolve_dual_hand_gesture(GestureType.CROSSED_FINGERS, GestureType.NONE), GestureType.DUAL_PEACE)
 
-        # Only Gojo, Sukuna and Yuji techniques remain
-        self.assertEqual({sp.sorcerer for sp in SPELLS_BY_GESTURE.values()}, {"GOJO", "SUKUNA", "YUJI"})
+        # JJK (Gojo, Sukuna, Yuji) + Arcane Valley (game_web) spellbooks are both active
+        self.assertEqual({sp.sorcerer for sp in SPELLS_BY_GESTURE.values()}, {"GOJO", "SUKUNA", "YUJI", "ARCANE"})
 
     def test_rotation_invariance(self) -> None:
         for deg in (-60, -30, 30, 75, 120):
@@ -531,6 +533,62 @@ class TestDetectorAndGameEngine(unittest.TestCase):
             self.assertTrue(chunks[1].erased)
             # (c) Subsequent erase() directly over the parent building must not assert on empty NodePaths
             app.city.erase(bld.x, bld.y, 12.0)
+
+            # 6. Verify game_web Valley Environment, Exact 3D Slicing, 72m Cleave Trench, Zenith Levitation & Planet Warps!
+            app.reset_game()
+            # (a) 72m Earth-Rending Arcane Cleave carves a canyon trench & slices real 3D meshes with glowing caps
+            mid_y = 26.0
+            pre_trench_h = app.world.terrain.get_height_at(0.0, mid_y)
+            initial_slicables = len(app.city.slicables)
+            app._cast_spell_3d(SPELLS_BY_GESTURE[GestureType.THREE_FINGERS], power_scale=1.2)
+            post_trench_h = app.world.terrain.get_height_at(0.0, mid_y)
+            self.assertLess(post_trench_h, pre_trench_h - 0.6, "Arcane Cleave should carve a deep 72m canyon trench")
+            if initial_slicables > 0:
+                sliced_n = app.city.slice_plane_3d(
+                    (app.city.slicables[0].x, app.city.slicables[0].y, app.city.slicables[0].z + 1.5),
+                    (0.15, 0.0, 1.0),
+                    Vec3(4.0, 2.0, 2.0),
+                )
+                self.assertGreaterEqual(sliced_n, 1, "Exact 3D plane slicer should slice Quaternius/kit props into two halves")
+                self.assertGreaterEqual(len(app.city.cooling_caps), 1, "Sliced cross-section should spawn cooling molten caps")
+
+            # (b) Charging Zenith levitates the player above ground & displays overhead miniature Sun + ground sigil
+            app.reset_game()
+            ground_z0 = app.player_pos.z
+            for _ in range(8):
+                app.step(0.05, GestureType.ARCANE_ZENITH, (0.5, 0.55))
+            self.assertGreater(app.player_pos.z, ground_z0 + 0.5, "Charging Zenith should levitate the player skyward")
+            self.assertFalse(app.vfx.zenith_preview_sun.isHidden(), "Zenith preview Sun should appear overhead")
+            self.assertFalse(app.vfx.zenith_preview_sigil.isHidden(), "Zenith golden hexagram sigil should appear on ground")
+            app.step(0.05, GestureType.NONE, (0.5, 0.55))  # Release to hurl Zenith Sun!
+
+            # (c) Relativistic Black Hole + Force Push synergy warps across Verdant Meadow -> Crimson Ares -> Aetheria Prime
+            app.reset_game()
+            self.assertEqual(app.world.planet, "meadow")
+            app._cast_spell_3d(SPELLS_BY_GESTURE[GestureType.VENOM_MIASMA], power_scale=1.0)
+            self.assertIsNotNone(app.active_black_hole_pos)
+            app._cast_spell_3d(SPELLS_BY_GESTURE[GestureType.FORCE_PUSH], power_scale=1.0)
+            self.assertEqual(app.world.planet, "mars", "Force Push into Black Hole should warp to Crimson Ares")
+            self.assertAlmostEqual(app.gravity_scale, 0.68, places=2)
+            app.warp_cooldown = 0.0
+            # Stepping into the Ancient Ruins Dimensional Stargate warps to Aetheria Prime!
+            sg = app.world.monuments.portal_pos
+            app.player_pos = Vec3(sg.x, sg.y, sg.z - 2.0)
+            app.step(0.05, GestureType.NONE, (0.5, 0.5))
+            self.assertEqual(app.world.planet, "aether", "Walking into Ancient Ruins Stargate should warp to Aetheria Prime")
+
+            # (d) Bouncy Fairy Toadstools launch player skyward & Volatile Arcane Crystals trigger Nova
+            app.world.set_planet("meadow")
+            app.reset_game()
+            ts = app.valley_toys.toadstools[0]
+            app.player_pos = Vec3(ts.x, ts.y, app.world.terrain.get_height_at(ts.x, ts.y))
+            app.step(0.05, GestureType.NONE, (0.5, 0.5))
+            self.assertGreater(app.player_vel.z, 10.0, "Fairy Toadstool should launch wizard skyward")
+
+            cr = app.valley_toys.crystals[0]
+            app._trigger_valley_reactions(cr.x, cr.y, 4.0, 50.0)
+            self.assertFalse(cr.alive, "Volatile Arcane Crystal should detonate in an Arcane Nova")
+            app.base.graphicsEngine.renderFrame()
         finally:
             app.destroy()
 

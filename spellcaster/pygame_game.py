@@ -736,17 +736,19 @@ class FirstPersonMageGame:
                 )
             )
 
-        elif spell.gesture in (GestureType.PINKY_SPARK, GestureType.VULCAN_BLADE, GestureType.CLAW_THORN, GestureType.VENOM_MIASMA):
+        else:
             if spell.gesture == GestureType.CLAW_THORN:
                 self.hp = min(self.max_hp, self.hp + 12.0)
             self._apply_environmental_spell_effect(
                 GestureType.PEACE if spell.gesture == GestureType.PINKY_SPARK else GestureType.POINT,
                 target_lane,
                 target_z,
-                radius=0.55,
+                radius=0.60,
             )
             for m in list(self.monsters):
-                if spell.gesture == GestureType.VENOM_MIASMA or (abs(m.lane_x - target_lane) <= 0.58 and abs(m.z - target_z) <= 0.36):
+                if spell.gesture in (GestureType.VENOM_MIASMA, GestureType.ARCANE_ZENITH) or (
+                    abs(m.lane_x - target_lane) <= 0.65 and abs(m.z - target_z) <= 0.42
+                ):
                     if spell.gesture == GestureType.CLAW_THORN:
                         m.frozen_timer = max(m.frozen_timer, 2.6)
                     self._spawn_3d_sparks(m.lane_x, 0.28, m.z, spell_rgb, count=16)

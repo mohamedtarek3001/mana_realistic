@@ -166,7 +166,32 @@ class SpellSoundBank:
         t_br = np.linspace(0, 0.46, int(sr * 0.46), endpoint=False)
         briar = (rng.uniform(-0.8, 0.8, t_br.size) + np.sin(2 * np.pi * np.linspace(180, 95, t_br.size) * t_br)) * np.exp(-t_br * 5.0)
         self._sounds[GestureType.CLAW_THORN.value] = self._make_sound(briar, 0.30)
-        self._sounds[GestureType.VENOM_MIASMA.value] = self._make_sound(briar * 0.9, 0.32)
+        self._sounds[GestureType.VENOM_MIASMA.value] = self._sounds[GestureType.SPIDER.value]
+        self._sounds[GestureType.ARCANE_ZENITH.value] = self._sounds[GestureType.SOLAR_SPIRIT.value]
+        self._sounds[GestureType.FORCE_PUSH.value] = self._sounds[GestureType.THREE_FINGERS.value]
+        self._sounds[GestureType.ARCANE_METEOR.value] = self._sounds[GestureType.FIST.value]
+
+        # Load rich game_web audio clips when available (gracefully keeping synthesized fallbacks)
+        from pathlib import Path
+        audio_dir = Path(__file__).resolve().parent.parent / "game_web" / "public" / "assets" / "audio"
+        if audio_dir.exists():
+            clip_map = {
+                GestureType.THREE_FINGERS.value: "cleave_1.mp3",
+                GestureType.SHAKA.value: "fireball_cast.mp3",
+                GestureType.FORCE_PUSH.value: "force_push.mp3",
+                GestureType.ARCANE_METEOR.value: "meteor_impact.mp3",
+                "warp": "chime.mp3",
+                "explode": "fireball_explode_1.mp3",
+            }
+            for k_snd, fname in clip_map.items():
+                p_mp3 = audio_dir / fname
+                if p_mp3.exists():
+                    try:
+                        s_obj = pygame.mixer.Sound(str(p_mp3))
+                        s_obj.set_volume(0.42)
+                        self._sounds[k_snd] = s_obj
+                    except Exception:
+                        pass
 
         # Player damaged thud
         t = np.linspace(0, 0.22, int(sr * 0.22), endpoint=False)

@@ -28,17 +28,18 @@ from spellcaster.destruction import CityDestruction3D
 from spellcaster.electricity_vfx import BoltPath3D
 from spellcaster.fp_renderer import RGB, bgr_to_rgb, clamp_rgb
 from spellcaster.gesture_detector import HandDetection
-from spellcaster.mesh_builder import make_ring_disc_node
+from spellcaster.mesh_builder import STREAM_HALF_WIDTH, make_ring_disc_node
 from spellcaster.panda_spells_and_actors import (
     FirstPersonMageRig3D,
     Monster3DActor,
     SpellVFXManager3D,
     bgr_to_rgba,
 )
-from spellcaster.panda_world import MedievalHighlandWorld3D, WorldProp3D
+from spellcaster.panda_world import MedievalHighlandWorld3D, PLANET_META, WorldProp3D
 from spellcaster.sfx import SpellSoundBank
 from spellcaster.spell_manual import SpellManualUI
 from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellSpec
+from spellcaster.valley_life import ValleyLifeAndToys3D
 
 
 PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
@@ -48,6 +49,10 @@ PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
     "4": GestureType.FIST,
     "5": GestureType.PEACE,
     "6": GestureType.THUMBS_UP,
+    "7": GestureType.THREE_FINGERS,
+    "8": GestureType.SHAKA,
+    "9": GestureType.PINKY_SPARK,
+    "0": GestureType.VENOM_MIASMA,
     "e": GestureType.STAR_PINCH,
     "t": GestureType.VULCAN_BLADE,
     "y": GestureType.CLAW_THORN,
@@ -58,7 +63,12 @@ PANDA_KEY_TO_GESTURE: Dict[str, GestureType] = {
     "n": GestureType.DUAL_HORNS,
     "g": GestureType.DUAL_SPIDER,
     "f": GestureType.SOLAR_SPIRIT,
+    "u": GestureType.ARCANE_ZENITH,
+    "j": GestureType.FORCE_PUSH,
+    "o": GestureType.ARCANE_METEOR,
 }
+
+PLANET_ORDER = ("meadow", "mars", "aether")
 
 
 @dataclass
@@ -112,9 +122,9 @@ class Panda3DMageDuelApp:
 
         self.base = ShowBase()
         self.base.disableMouse()
-        self.base.setBackgroundColor(0.06, 0.06, 0.16, 1.0)
+        self.base.setBackgroundColor(0.55, 0.76, 0.94, 1.0)
         self.base.camLens.setFov(68.0)
-        self.base.camLens.setNearFar(0.30, 360.0)
+        self.base.camLens.setNearFar(0.30, 520.0)
         self.base.camera.setPos(0.0, 0.0, 4.4)
 
         # Enable subtle GPU HDR-style Bloom post-processing for natural spell glow without blowing out!
@@ -147,11 +157,12 @@ class Panda3DMageDuelApp:
         self.manual_btn_rect = pygame.Rect(30, 54, 224, 26)
         self._setup_hud_overlay_card()
 
-        # Build HD 3D World (with 2048x2048 shadows), First-Person 3D Mage Rig, 3D Aim Rune, and GLSL Spell VFX
-        self.world = MedievalHighlandWorld3D(self.base.render, rng_seed=42, enable_shadows=(not headless))
+        # Build Sunlit Valley 3D World, First-Person Sorcerer/Wizard Rig, Spell VFX, Destructible Hamlet & Living Wildlife
+        self.world = MedievalHighlandWorld3D(self.base.render, rng_seed=42, enable_shadows=(not headless), headless=headless)
         self.mage_rig = FirstPersonMageRig3D(self.base.camera, self.base.render)
         self.vfx = SpellVFXManager3D(self.base.render)
         self.city = CityDestruction3D(self.base.render, self.world.terrain, self.vfx.particles)
+        self.valley_toys = ValleyLifeAndToys3D(self.base.render, self.world.terrain, self.vfx.particles)
         self.monsters_root = self.base.render.attachNewNode("monsters_3d_root")
 
         self.aim_ring_3d = make_ring_disc_node("aim_ring_3d", 1.35, 1.85, slices=28, color=(1.0, 0.92, 0.45, 0.92))
@@ -168,8 +179,11 @@ class Panda3DMageDuelApp:
         )
         self.cam_worker.start()
 
-        # Input state
+        # Input state (spell hotkeys + WASD free-roam + Sprint + Jump + Sky Mood + Planet Warp + Slow-Mo Slash Drag)
         self.held_keys: set = set()
+        self.move_keys: set = set()
+        self.slash_draw_start: Optional[Tuple[float, float]] = None
+        self.slash_draw_cur: Optional[Tuple[float, float]] = None
         self._bind_inputs()
 
         self.show_pip: bool = True
@@ -198,6 +212,10 @@ class Panda3DMageDuelApp:
             self.base.accept(key_str, self._on_key_down, [key_str])
             self.base.accept(f"{key_str}-up", self._on_key_up, [key_str])
 
+        for mv_key in ("w", "a", "s", "d", "shift", "lshift"):
+            self.base.accept(mv_key, self._on_move_down, [mv_key])
+            self.base.accept(f"{mv_key}-up", self._on_move_up, [mv_key])
+
         self.base.accept("escape", self._on_escape)
         self.base.accept("q", self._on_quit_key)
         self.base.accept("m", self._toggle_manual)
@@ -205,14 +223,42 @@ class Panda3DMageDuelApp:
         self.base.accept("r", self.reset_game)
         self.base.accept("c", self._toggle_pip)
         self.base.accept("h", self._toggle_hotbar)
+        self.base.accept("k", self._cycle_sky_mood)
+        self.base.accept("p", self._manual_planet_warp)
         self.base.accept("f11", self._toggle_fullscreen)
         self.base.accept("arrow_up", self._manual_nav, [pygame.K_UP])
         self.base.accept("arrow_down", self._manual_nav, [pygame.K_DOWN])
         self.base.accept("arrow_left", self._manual_nav, [pygame.K_LEFT])
         self.base.accept("arrow_right", self._manual_nav, [pygame.K_RIGHT])
-        self.base.accept("space", self._manual_nav, [pygame.K_SPACE])
+        self.base.accept("space", self._on_space_key)
         self.base.accept("enter", self._manual_nav, [pygame.K_RETURN])
         self.base.accept("mouse1", self._on_mouse_click)
+        self.base.accept("mouse1-up", self._on_mouse_release)
+
+    def _on_move_down(self, k: str) -> None:
+        self.move_keys.add(k)
+
+    def _on_move_up(self, k: str) -> None:
+        self.move_keys.discard(k)
+
+    def _on_space_key(self) -> None:
+        if self.manual.is_open:
+            self._manual_nav(pygame.K_SPACE)
+        elif self.player_grounded:
+            self.player_vel.z = 11.2
+            self.player_grounded = False
+
+    def _cycle_sky_mood(self) -> None:
+        if self.manual.is_open:
+            return
+        mood_name = self.world.cycle_mood()
+        self.banner_text = f"SKY MOOD: {mood_name}  ([K] TO CYCLE)"
+        self.banner_color = (255, 220, 130)
+        self.banner_timer = 1.8
+
+    def _manual_planet_warp(self) -> None:
+        if not self.manual.is_open:
+            self.warp_to_next_planet(from_stargate=False)
 
     def _on_key_down(self, k: str) -> None:
         self.held_keys.add(k)
@@ -259,14 +305,41 @@ class Panda3DMageDuelApp:
     def _on_mouse_click(self) -> None:
         if not self.base.mouseWatcherNode.hasMouse():
             return
+    def _on_mouse_click(self) -> None:
+        if not self.base.mouseWatcherNode.hasMouse():
+            return
         mpos = self.base.mouseWatcherNode.getMouse()
-        px = int((mpos.x * 0.5 + 0.5) * self.width)
-        py = int((0.5 - mpos.y * 0.5) * self.height)
+        nx, ny = mpos.x * 0.5 + 0.5, 0.5 - mpos.y * 0.5
+        px = int(nx * self.width)
+        py = int(ny * self.height)
         if self.manual.is_open:
             fake_evt = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(px, py))
             self.manual.handle_event(fake_evt)
         elif self.manual_btn_rect.collidepoint(px, py):
             self.manual.toggle()
+        elif not self.game_over:
+            # Enter game_web's Precision Slow-Mo Cleave Slash Draw!
+            self.slash_draw_start = (nx, ny)
+            self.slash_draw_cur = (nx, ny)
+
+    def _on_mouse_release(self) -> None:
+        if self.slash_draw_start is None:
+            return
+        start = self.slash_draw_start
+        end = self.slash_draw_cur or start
+        self.slash_draw_start = None
+        self.slash_draw_cur = None
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+        length = math.hypot(dx, dy)
+        if length >= 0.08 and self.cooldowns[GestureType.THREE_FINGERS] <= 0.0 and not self.manual.is_open and not self.game_over:
+            self._cast_spell_3d(
+                SPELLS_BY_GESTURE[GestureType.THREE_FINGERS],
+                power_scale=min(1.85, 0.85 + length * 1.6),
+                tier=2 if length > 0.25 else 1,
+                override_title="PRECISION ARCANE CLEAVE",
+                slash_dir_2d=(dx / length, dy / length),
+            )
 
     def reset_game(self) -> None:
         self.hp: float = 100.0
@@ -277,16 +350,34 @@ class Panda3DMageDuelApp:
         self.combo: int = 0
         self.combo_timer: float = 0.0
         self.game_over: bool = False
+        self.manual.is_open = False
 
         self.shield_timer: float = 0.0
         self.domain_void_timer: float = 0.0
         self.hurt_flash: float = 0.0
         self.screen_shake: float = 0.0
         self.cast_recoil: float = 0.0
+        self.hitstop_timer: float = 0.0
+        self.bullet_time_timer: float = 0.0
+
+        # Player free-roam locomotion, planetary gravity, Zenith levitation & Black Hole portal state
+        gz0 = self.world.terrain.get_height_at(0.0, 0.0)
+        self.player_pos = Vec3(0.0, 0.0, gz0)
+        self.player_vel = Vec3(0.0, 0.0, 0.0)
+        self.player_grounded: bool = True
+        self.gravity_scale: float = PLANET_META[self.world.planet][1]
+        self.levitate_offset: float = 0.0
+        self.feather_fall_timer: float = 0.0
+        self.walk_bob_phase: float = 0.0
+        self.warp_cooldown: float = 0.0
+        self.active_black_hole_pos: Optional[Vec3] = None
+        self.active_black_hole_timer: float = 0.0
 
         self.cooldowns: Dict[GestureType, float] = {g: 0.0 for g in SPELLS_BY_GESTURE}
         self.charging_gesture: GestureType = GestureType.NONE
         self.charge_elapsed: float = 0.0
+        self.slash_draw_start = None
+        self.slash_draw_cur = None
 
         self.smooth_aim_norm: Tuple[float, float] = (0.5, 0.48)
         self._prev_input_aim: Optional[Tuple[float, float]] = None
@@ -294,8 +385,9 @@ class Panda3DMageDuelApp:
         self.current_hand_speed: float = 0.0
         self.cam_heading: float = 0.0
         self.cam_pitch: float = -4.5
+        self.walk_yaw: float = 0.0
         self.pointer_trail: Deque[Tuple[int, int, float]] = deque(maxlen=18)
-        self.staff_crystal_world = Vec3(0.9, 2.4, 3.8)
+        self.staff_crystal_world = Vec3(0.9, 2.4, gz0 + 3.8)
 
         if hasattr(self, "monsters"):
             for m in self.monsters:
@@ -305,14 +397,50 @@ class Panda3DMageDuelApp:
         self.vfx.clear()
         self.world.terrain.reset_terrain()
         self.world.populate_props()
+        self.city.gravity_scale = self.gravity_scale
         self.city.build()
+        self.valley_toys.reset()
         self._barrage_queue = []
 
         self.spawn_timer: float = 0.5
         self.barrel_respawn_timer: float = 11.0
-        self.banner_text: str = "SHIBUYA CURSED VEIL - GOJO SIX EYES & UNLIMITED CURSED ENERGY!"
-        self.banner_color: RGB = (120, 225, 255)
+        p_title, _, p_rgb = PLANET_META[self.world.planet]
+        self.banner_text: str = f"{p_title} — JJK & ARCANE VALLEY UNLEASHED!"
+        self.banner_color: RGB = p_rgb
         self.banner_timer: float = 3.2
+
+    def warp_to_next_planet(self, from_stargate: bool = False) -> None:
+        """Interplanetary Black Hole / Stargate Warp across Verdant Meadow, Crimson Ares & Aetheria Prime!"""
+        if self.warp_cooldown > 0.0:
+            return
+        self.warp_cooldown = 1.6
+        self.active_black_hole_pos = None
+        self.active_black_hole_timer = 0.0
+
+        cur_idx = PLANET_ORDER.index(self.world.planet) if self.world.planet in PLANET_ORDER else 0
+        next_p = PLANET_ORDER[(cur_idx + 1) % len(PLANET_ORDER)]
+        p_title, grav_s, p_rgb = self.world.set_planet(next_p)
+        self.gravity_scale = grav_s
+        self.city.gravity_scale = grav_s
+
+        self.world.terrain.reset_terrain()
+        self.world.populate_props()
+        self.city.build()
+        self.valley_toys.reset()
+
+        if from_stargate:
+            # Step cleanly out into the sunlit meadow clearing facing the valley!
+            self.player_pos = Vec3(0.0, 12.0, self.world.terrain.get_height_at(0.0, 12.0))
+        self.player_vel = Vec3(0.0, 5.5, 8.5)
+        self.player_grounded = False
+        self.feather_fall_timer = 2.8
+        self.screen_shake = max(self.screen_shake, 18.0)
+        self.bullet_time_timer = max(self.bullet_time_timer, 0.35)
+        self.vfx.spawn_exit_portal(self.player_pos, Vec3(0.0, 1.0, 0.0))
+        self.banner_text = f"WARPED TO {p_title}!"
+        self.banner_color = p_rgb
+        self.banner_timer = 2.8
+        self.popups.append(HudPopup(f"WHITE-HOLE EMERGENCE: {p_title}", 0.5, 0.30, p_rgb, large=True))
 
     def get_charge_ratio(self, gesture: GestureType) -> float:
         sp = SPELLS_BY_GESTURE.get(gesture)
@@ -335,13 +463,20 @@ class Panda3DMageDuelApp:
         return 1, 1.0 + max(0.0, frac - 0.12) * 0.8, t1
 
     def aim_world_point(self) -> Vec3:
-        """Map normalized 2D pointer `(smooth_aim_norm)` onto the 3D Highland Valley surface."""
+        """Map normalized 2D pointer `(smooth_aim_norm)` onto the 3D Valley surface relative to player pose."""
         nx, ny = self.smooth_aim_norm
-        # ny: 0.0 (far horizon y=108) .. 1.0 (near foreground y=14)
-        wy = 108.0 - max(0.04, min(0.96, ny)) * 92.0
-        spread_x = 12.0 + (wy / 108.0) * 26.0
-        wx = (nx - 0.5) * 2.0 * spread_x - (self.cam_heading * 0.42)
-        wx = max(-36.0, min(36.0, wx))
+        dist_fwd = 108.0 - max(0.04, min(0.96, ny)) * 92.0
+        spread_x = 12.0 + (dist_fwd / 108.0) * 26.0
+        local_x = (nx - 0.5) * 2.0 * spread_x - ((self.cam_heading - self.walk_yaw) * 0.42)
+
+        yaw_rad = math.radians(self.walk_yaw)
+        fwd_x, fwd_y = -math.sin(yaw_rad), math.cos(yaw_rad)
+        right_x, right_y = math.cos(yaw_rad), math.sin(yaw_rad)
+
+        wx = self.player_pos.x + fwd_x * dist_fwd + right_x * local_x
+        wy = self.player_pos.y + fwd_y * dist_fwd + right_y * local_x
+        wx = max(-85.0, min(85.0, wx))
+        wy = max(-18.0, min(168.0, wy))
         wz = self.world.terrain.get_height_at(wx, wy)
         return Vec3(wx, wy, wz)
 
@@ -389,8 +524,26 @@ class Panda3DMageDuelApp:
     ) -> Optional[SpellSpec]:
         """Advance one simulation & 3D animation tick."""
         dt = max(0.0, min(dt, 0.1))
-        self.time_sec += dt
+        self.warp_cooldown = max(0.0, self.warp_cooldown - dt)
+        self.hitstop_timer = max(0.0, self.hitstop_timer - dt)
+        self.bullet_time_timer = max(0.0, self.bullet_time_timer - dt)
 
+        # Smooth bullet-time slow-mo while drawing a Cleave slash or during heavy Cleave/Warp glides!
+        if self.slash_draw_start is not None:
+            time_scale = 0.24
+        elif self.hitstop_timer > 0.0:
+            time_scale = 0.35
+        elif self.bullet_time_timer > 0.0:
+            time_scale = 0.45
+        else:
+            time_scale = 1.0
+        sim_dt = dt * time_scale
+        self.time_sec += sim_dt
+
+        active_spell = SPELLS_BY_GESTURE.get(active_gesture)
+        charge_ratio = self.get_charge_ratio(active_gesture)
+
+        self._update_player_locomotion_and_levitation(dt, active_gesture, charge_ratio)
         self._update_velocity_pointer_and_3d_camera(
             dt=dt,
             target_norm_aim=target_norm_aim,
@@ -414,7 +567,6 @@ class Panda3DMageDuelApp:
             pop.ny -= 0.06 * dt
             if pop.life <= 0.0:
                 self.popups.remove(pop)
-        # Keep only the newest copy of each popup text so chain reactions stay readable
         seen = set()
         for pop in reversed(list(self.popups)):
             if pop.text in seen:
@@ -422,10 +574,7 @@ class Panda3DMageDuelApp:
             else:
                 seen.add(pop.text)
 
-        active_spell = SPELLS_BY_GESTURE.get(active_gesture)
-        charge_ratio = self.get_charge_ratio(active_gesture)
-
-        # Animate 3D First-Person Archmage Gauntlet, Fingers & Crystal Staff
+        # Animate 3D First-Person Sorcerer Rig
         self.staff_crystal_world = self.mage_rig.update(
             dt=dt,
             time_sec=self.time_sec,
@@ -455,6 +604,11 @@ class Panda3DMageDuelApp:
         else:
             self.aim_ring_3d.setColorScale(1.0, 0.92, 0.45, 0.85)
 
+        # Live Zenith Solar Charge Preview (overhead growing Sun + ground rotating golden hexagram sigil!)
+        zenith_charge = charge_ratio if active_gesture == GestureType.ARCANE_ZENITH else 0.0
+        sun_preview_pos = self.base.camera.getPos(self.base.render) + Vec3(0.0, 6.0, 8.5)
+        self.vfx.update_zenith_preview(zenith_charge, sun_preview_pos, ring_pos, self.time_sec)
+
         if self.game_over or self.manual.is_open:
             self._refresh_hud_texture(active_gesture, hands or [], preview_rgb, camera_active, force=True)
             return None
@@ -467,18 +621,51 @@ class Panda3DMageDuelApp:
             self.cooldowns[g] = max(0.0, self.cooldowns[g] - dt)
 
         cast_spec = self._update_charging_unlimited(dt, active_gesture)
-        self._update_spawning_3d(dt)
-        ambient_bolts = self._update_active_field_spells_and_electricity(dt, active_gesture, charge_ratio)
-        self.vfx.update(dt, self.time_sec, ambient_bolts=ambient_bolts)
+        self._update_spawning_3d(sim_dt)
+        ambient_bolts = self._update_active_field_spells_and_electricity(sim_dt, active_gesture, charge_ratio)
+        self.vfx.update(sim_dt, self.time_sec, ambient_bolts=ambient_bolts)
 
-        burned_props = self.world.update(dt, self.time_sec)
+        cam_world = self.base.camera.getPos(self.base.render)
+        burned_props = self.world.update(
+            sim_dt,
+            self.time_sec,
+            player_pos=self.player_pos,
+            cam_pos=cam_world,
+            gravity_scale=self.gravity_scale,
+        )
         for bp in burned_props:
             self._destroy_prop_3d(bp)
 
-        self._handle_city_events(self.city.update(dt, self.time_sec))
-        self._update_black_flash_barrage()
+        # Check Ancient Ruins Dimensional Stargate & Open Black Hole walk-in warps!
+        if self.world.monuments.update(self.time_sec, self.player_pos):
+            self.warp_to_next_planet(from_stargate=True)
+        elif self.active_black_hole_timer > 0.0 and self.active_black_hole_pos is not None:
+            self.active_black_hole_timer = max(0.0, self.active_black_hole_timer - sim_dt)
+            if math.hypot(self.player_pos.x - self.active_black_hole_pos.x, self.player_pos.y - self.active_black_hole_pos.y) < 4.5:
+                self.warp_to_next_planet(from_stargate=False)
 
-        self._update_monsters_3d(dt)
+        # Update Valley Wildlife, Bouncy Toadstools, Volatile Crystals & Stone Guardian Mini-Boss
+        launch_v, guardian_slam = self.valley_toys.update(sim_dt, self.time_sec, self.player_pos)
+        if launch_v is not None:
+            self.player_vel = launch_v
+            self.player_grounded = False
+            self.feather_fall_timer = 2.6
+            self.banner_text = "ENCHANTED FAIRY TOADSTOOL BOING!"
+            self.banner_color = (255, 165, 235)
+            self.banner_timer = 1.6
+        if guardian_slam is not None:
+            gx_s, gy_s, g_dmg = guardian_slam
+            self.screen_shake = max(self.screen_shake, 16.0)
+            self.world.grass.add_blast(gx_s, gy_s, 14.0, strength=1.5)
+            if self.shield_timer <= 0.0:
+                self.hp = max(0.0, self.hp - g_dmg)
+                self.hurt_flash = 0.55
+                self.sfx.play_hurt()
+                self.popups.append(HudPopup("GUARDIAN SEISMIC SLAM!", 0.5, 0.42, (255, 120, 60), large=True))
+
+        self._handle_city_events(self.city.update(sim_dt, self.time_sec))
+        self._update_black_flash_barrage()
+        self._update_monsters_3d(sim_dt)
 
         # Periodically restock a destroyed powder barrel so environmental combos stay fresh
         self.barrel_respawn_timer -= dt
@@ -502,6 +689,64 @@ class Panda3DMageDuelApp:
             self._refresh_hud_texture(active_gesture, hands or [], preview_rgb, camera_active)
 
         return cast_spec
+
+    def _update_player_locomotion_and_levitation(
+        self,
+        dt: float,
+        active_gesture: GestureType,
+        charge_ratio: float,
+    ) -> None:
+        """WASD + Sprint + Jump free-roam across the valley + Zenith Solar Levitation + Feather Fall."""
+        if not self.manual.is_open and not self.game_over:
+            fwd_in = (1.0 if "w" in self.move_keys else 0.0) - (1.0 if "s" in self.move_keys else 0.0)
+            str_in = (1.0 if "d" in self.move_keys else 0.0) - (1.0 if "a" in self.move_keys else 0.0)
+            sprinting = ("shift" in self.move_keys) or ("lshift" in self.move_keys)
+            move_spd = 13.5 if sprinting else 7.5
+
+            if abs(fwd_in) > 0.01 or abs(str_in) > 0.01:
+                self.walk_yaw = self.cam_heading
+                yaw_r = math.radians(self.cam_heading)
+                fx, fy = -math.sin(yaw_r), math.cos(yaw_r)
+                rx, ry = math.cos(yaw_r), math.sin(yaw_r)
+                ml = max(1.0, math.hypot(fwd_in, str_in))
+                vx = (fx * (fwd_in / ml) + rx * (str_in / ml)) * move_spd
+                vy = (fy * (fwd_in / ml) + ry * (str_in / ml)) * move_spd
+                self.player_pos.x = max(-82.0, min(82.0, self.player_pos.x + vx * dt))
+                self.player_pos.y = max(-18.0, min(148.0, self.player_pos.y + vy * dt))
+                self.walk_bob_phase += dt * (11.0 if sprinting else 7.5)
+
+        # Zenith / Solar Spirit / Hollow Nuke Levitation Skill (game_web/src/player.ts)!
+        is_levitating = (
+            active_gesture in (GestureType.ARCANE_ZENITH, GestureType.SOLAR_SPIRIT, GestureType.DUAL_SPIDER)
+            and charge_ratio > 0.04
+        )
+        if is_levitating:
+            goal_lev = 2.5 + charge_ratio * 7.2
+            self.levitate_offset += (goal_lev - self.levitate_offset) * min(1.0, dt * 4.5)
+            self.player_vel.z = 0.0
+            self.feather_fall_timer = max(self.feather_fall_timer, 1.8)
+        else:
+            self.levitate_offset *= math.exp(-3.5 * dt)
+
+        self.feather_fall_timer = max(0.0, self.feather_fall_timer - dt)
+        gz = self.world.terrain.get_height_at(self.player_pos.x, self.player_pos.y)
+        target_floor = gz + self.levitate_offset
+
+        if not self.player_grounded or self.player_pos.z > target_floor + 0.05:
+            grav_mult = 0.28 if (self.feather_fall_timer > 0.0 and self.player_vel.z < 0.0) else 1.0
+            self.player_vel.z -= 26.0 * self.gravity_scale * grav_mult * dt
+            self.player_pos.x = max(-82.0, min(82.0, self.player_pos.x + self.player_vel.x * dt))
+            self.player_pos.y = max(-18.0, min(148.0, self.player_pos.y + self.player_vel.y * dt))
+            self.player_pos.z += self.player_vel.z * dt
+            self.player_vel.x *= math.exp(-2.5 * dt)
+            self.player_vel.y *= math.exp(-2.5 * dt)
+            if self.player_pos.z <= target_floor:
+                self.player_pos.z = target_floor
+                self.player_vel.z = 0.0
+                self.player_grounded = True
+        else:
+            self.player_pos.z = target_floor
+            self.player_grounded = True
 
     def _update_velocity_pointer_and_3d_camera(
         self,
@@ -548,12 +793,16 @@ class Panda3DMageDuelApp:
 
         self.smooth_aim_norm = (max(0.04, min(0.96, nx)), max(0.04, min(0.96, ny)))
 
-        # Rotate real 3D OpenGL Camera with smooth head-turn yaw, pitch, and kinetic roll!
-        goal_h = -(self.smooth_aim_norm[0] - 0.5) * 26.0 - max(-4.0, min(4.0, self.pointer_vel[0] * 1.6))
-        goal_p = -5.5 + (0.48 - self.smooth_aim_norm[1]) * 16.0
+        # Rotate & position real 3D OpenGL Camera with panoramic horizon pitch, yaw, roll & free-roam bob!
+        goal_h = self.walk_yaw - (self.smooth_aim_norm[0] - 0.5) * 26.0 - max(-4.0, min(4.0, self.pointer_vel[0] * 1.6))
+        goal_p = -1.2 + (0.48 - self.smooth_aim_norm[1]) * 16.0
         lerp_c = min(1.0, dt * 7.5)
         self.cam_heading += (goal_h - self.cam_heading) * lerp_c
         self.cam_pitch += (goal_p - self.cam_pitch) * lerp_c
+
+        bob_z = math.sin(self.walk_bob_phase) * 0.09 if (self.move_keys and self.player_grounded) else 0.0
+        eye_z = max(4.4, self.player_pos.z + 2.15 + bob_z) if (abs(self.player_pos.x) < 0.01 and abs(self.player_pos.y) < 0.01 and self.levitate_offset < 0.05) else (self.player_pos.z + 2.35 + bob_z)
+        self.base.camera.setPos(self.player_pos.x, self.player_pos.y, eye_z)
 
         shake_h = self.rng.uniform(-1, 1) * self.screen_shake * 0.14 if self.screen_shake > 0.3 else 0.0
         shake_p = self.rng.uniform(-1, 1) * self.screen_shake * 0.14 if self.screen_shake > 0.3 else 0.0
@@ -638,6 +887,7 @@ class Panda3DMageDuelApp:
         power_scale: float = 1.0,
         tier: int = 1,
         override_title: str = "",
+        slash_dir_2d: Optional[Tuple[float, float]] = None,
     ) -> None:
         self.cooldowns[spell.gesture] = spell.cooldown
         self.cast_recoil = 1.0
@@ -914,6 +1164,182 @@ class Panda3DMageDuelApp:
 
             self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.16, power_scale=power_scale, on_impact=impact_supernova)
 
+        # =====================================================================
+        # 7 ARCANE VALLEY SPELLS & SKILLS (PORTED FROM GAME_WEB)
+        # =====================================================================
+        elif g == GestureType.THREE_FINGERS:
+            # game_web ARCANE CLEAVE: 72m Earth-Rending Canyon Trench + Exact 3D Mesh Plane Slicing + Bullet-Time!
+            self.bullet_time_timer = max(self.bullet_time_timer, 0.42)
+            self.hitstop_timer = max(self.hitstop_timer, 0.06)
+            self.screen_shake = max(self.screen_shake, 14.0 * power_scale)
+
+            fwd = Vec3(tgt.x - self.player_pos.x, tgt.y - self.player_pos.y, 0.0)
+            if fwd.length() < 0.2:
+                fwd = Vec3(0.0, 1.0, 0.0)
+            fwd.normalize()
+
+            ax = self.player_pos.x + fwd.x * 5.0
+            ay = self.player_pos.y + fwd.y * 5.0
+            trench_len = 72.0 * min(1.4, power_scale)
+            bx = ax + fwd.x * trench_len
+            by = ay + fwd.y * trench_len
+
+            # Carve the 72m glowing cyan canyon trench straight through the valley terrain!
+            self.world.terrain.apply_slash_trench(
+                ax, ay, bx, by,
+                width=2.3 * power_scale,
+                depth=2.0 * power_scale,
+                inner_color=(0.18, 0.68, 0.98, 1.0),
+                rim_color=(0.28, 0.20, 0.14, 1.0),
+            )
+            self.world.grass.add_blast((ax + bx) * 0.5, (ay + by) * 0.5, 22.0, strength=1.4)
+
+            # Exact 3D mesh plane clipping along the player's drawn/aimed slash plane!
+            if slash_dir_2d is not None:
+                sx_2d, sy_2d = slash_dir_2d
+                p_norm = (-sy_2d * 0.75, 0.15, max(0.35, abs(sx_2d)))
+            else:
+                p_norm = (-fwd.y * 0.42, fwd.x * 0.42, 0.88)
+
+            self.city.slice_plane_3d(
+                (tgt.x, tgt.y, tgt.z + 2.2),
+                p_norm,
+                fwd * (8.5 * power_scale) + Vec3(-fwd.y * 4.5, fwd.x * 4.5, 2.0),
+                max_dist=42.0,
+                hot_rgb=(0.45, 1.45, 2.3),
+            )
+            self.city.slash(ax - fwd.y * 6.0, ay + fwd.x * 6.0, bx + fwd.y * 6.0, by - fwd.x * 6.0, width=4.5 * power_scale)
+
+            for m in list(self.monsters):
+                rel_x, rel_y = m.x - ax, m.y - ay
+                along = rel_x * fwd.x + rel_y * fwd.y
+                perp = abs(rel_x * fwd.y - rel_y * fwd.x)
+                if -2.0 <= along <= trench_len + 6.0 and perp <= 7.5 * power_scale:
+                    self._damage_monster_3d(m, eff_dmg, (110, 225, 255), element_tag="glaive")
+
+            self._trigger_valley_reactions(tgt.x, tgt.y, 14.0 * power_scale, eff_dmg, is_cleave=True)
+            self.popups.append(HudPopup("ARCANE CLEAVE — 72M CANYON SLASH!", 0.5, 0.34, (125, 230, 255), large=True))
+            self.vfx.spawn_spell_3d(spell, Vec3(ax, ay, tgt.z + 1.6), tgt, duration=0.82, power_scale=power_scale)
+
+        elif g == GestureType.SHAKA:
+            # game_web SOLAR FIREBALL: Boiling magma sphere -> scorch crater, stream splash & building blast!
+            def impact_fireball_3d(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 14.0 * ps)
+                self._apply_3d_environmental_effect(GestureType.POINT, tp.x, tp.y, radius=9.5 * ps, depth_mult=ps)
+                self._damage_monsters_in_radius(tp.x, tp.y, 12.5 * ps, d, (255, 155, 65), element_tag="fire")
+                self._trigger_valley_reactions(tp.x, tp.y, 11.5 * ps, d)
+                self.popups.append(HudPopup("SOLAR FIREBALL BLAST!", 0.5, 0.36, (255, 165, 70), large=True))
+
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.72, power_scale=power_scale, on_impact=impact_fireball_3d)
+
+        elif g == GestureType.PINKY_SPARK:
+            # game_web CHAIN ARCANE LIGHTNING: Flickering forked bolt jumping across up to 3 nearby targets!
+            max_jumps = 3 + (tier - 1)
+            ranked = sorted(self.monsters, key=lambda mm: math.hypot(mm.x - tgt.x, mm.y - tgt.y))
+            chain_m = [mm for mm in ranked if math.hypot(mm.x - tgt.x, mm.y - tgt.y) <= 26.0 * power_scale][:max_jumps]
+            pts_l = [Vec3(mm.x, mm.y, self.world.terrain.get_height_at(mm.x, mm.y) + 2.0) for mm in chain_m]
+
+            for p_obj in self.world.props:
+                if p_obj.kind == "tesla_pylon" and not p_obj.destroyed and math.hypot(p_obj.x - tgt.x, p_obj.y - tgt.y) <= 26.0 * power_scale:
+                    p_obj.electrified_timer = max(p_obj.electrified_timer, 8.0 * power_scale)
+                    pts_l.append(Vec3(p_obj.x, p_obj.y, self.world.terrain.get_height_at(p_obj.x, p_obj.y) + 5.1))
+
+            self.screen_shake = max(self.screen_shake, 9.5 * power_scale)
+            self._apply_3d_environmental_effect(GestureType.PEACE, tgt.x, tgt.y, radius=8.5 * power_scale, depth_mult=power_scale)
+            for idx_m, mm in enumerate(chain_m):
+                mm.shocked_timer = max(mm.shocked_timer, 2.8 * power_scale)
+                self._damage_monster_3d(mm, eff_dmg * max(0.5, 1.0 - idx_m * 0.14), (130, 225, 255), element_tag="storm")
+            if not chain_m:
+                self._damage_monsters_in_radius(tgt.x, tgt.y, 10.5 * power_scale, eff_dmg, (130, 225, 255), element_tag="storm")
+            self._trigger_valley_reactions(tgt.x, tgt.y, 13.5 * power_scale, eff_dmg, is_lightning=True)
+            self.vfx.spawn_transient_sigil(tgt, (0.35, 0.85, 1.0, 1.0), 1.0, 6.5 * power_scale, duration=0.55)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.45, power_scale=power_scale, extra_targets=pts_l)
+
+        elif g == GestureType.VENOM_MIASMA:
+            # game_web RELATIVISTIC BLACK HOLE: Swirling accretion disk + gravitational pull + Planet Warp Rift!
+            self.screen_shake = max(self.screen_shake, 16.0)
+            self.active_black_hole_pos = Vec3(tgt.x, tgt.y, tgt.z + 3.0)
+            self.active_black_hole_timer = 7.5
+            self._damage_monsters_in_radius(tgt.x, tgt.y, 18.0, eff_dmg * 0.65, (215, 125, 255), element_tag="purple")
+            self._trigger_valley_reactions(tgt.x, tgt.y, 16.0, eff_dmg)
+            self.popups.append(HudPopup("BLACK HOLE OPEN — WALK IN OR FORCE PUSH [J] TO WARP PLANETS!", 0.5, 0.30, (220, 140, 255), large=True))
+            entry_bh = self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=7.5, power_scale=power_scale)
+            entry_bh.current_pos = Vec3(self.active_black_hole_pos)
+
+        elif g == GestureType.ARCANE_ZENITH:
+            # game_web ZENITH SOLAR CATACLYSM: Hurls the miniature Sun into a towering solar pillar & seismic wave!
+            def impact_zenith(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 28.0)
+                self.hitstop_timer = max(self.hitstop_timer, 0.09)
+                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=18.0 * min(1.6, ps), depth_mult=1.55 * ps)
+                self.city.apply_blast(tp.x, tp.y, None, 28.0 * min(1.5, ps), power=1.85, mode="burn", color=(1.0, 0.82, 0.28, 1.0))
+                self._damage_monsters_in_radius(tp.x, tp.y, 24.0 * ps, d, (255, 230, 110), element_tag="solar")
+                self._trigger_valley_reactions(tp.x, tp.y, 22.0 * ps, d)
+                self.popups.append(HudPopup("ZENITH SOLAR CATACLYSM!", 0.5, 0.32, (255, 230, 110), large=True))
+
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=1.35, power_scale=power_scale, on_impact=impact_zenith)
+
+        elif g == GestureType.FORCE_PUSH:
+            # game_web TELEKINETIC FORCE PUSH: Cone shockwave + Black Hole Interplanetary Warp Trigger!
+            self.screen_shake = max(self.screen_shake, 11.0)
+            self.shield_timer = max(self.shield_timer, 1.8)
+            self.world.grass.add_blast(tgt.x, tgt.y, 16.0, strength=1.5)
+            self.city.apply_blast(tgt.x, tgt.y, None, 14.0, power=1.15, mode="blast", color=(0.76, 0.55, 1.0, 1.0))
+            for m in list(self.monsters):
+                if math.hypot(m.x - tgt.x, m.y - tgt.y) <= 22.0 or m.y < 36.0:
+                    m.y = min(124.0, m.y + 24.0)
+                    self._damage_monster_3d(m, eff_dmg, (215, 175, 255))
+            self._trigger_valley_reactions(tgt.x, tgt.y, 14.0, eff_dmg)
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.58, power_scale=power_scale)
+
+            # Black Hole Synergy: pushing Force Push toward an open Black Hole warps you across dimensions!
+            if self.active_black_hole_timer > 0.0 and self.active_black_hole_pos is not None:
+                if math.hypot(tgt.x - self.active_black_hole_pos.x, tgt.y - self.active_black_hole_pos.y) < 28.0:
+                    self.warp_to_next_planet(from_stargate=False)
+                    return
+            self.popups.append(HudPopup("TELEKINETIC FORCE PUSH!", 0.5, 0.38, (215, 175, 255), large=True))
+
+        elif g == GestureType.ARCANE_METEOR:
+            # game_web ARCANE METEOR: Blazing 3D boulder -> bowl crater, shattered boulders & seismic wave!
+            def impact_arcane_meteor(tp: Vec3 = tgt, d: float = eff_dmg, ps: float = power_scale) -> None:
+                self.screen_shake = max(self.screen_shake, 22.0)
+                self.hitstop_timer = max(self.hitstop_timer, 0.08)
+                self._apply_3d_environmental_effect(GestureType.FIST, tp.x, tp.y, radius=14.0 * ps, depth_mult=1.35 * ps)
+                self.world.spawn_3d_debris(tp.x, tp.y, tp.z + 1.0, (0.42, 0.34, 0.28, 1.0), count=22, speed=18.5)
+                self._damage_monsters_in_radius(tp.x, tp.y, 16.5 * ps, d, (255, 195, 95), element_tag="fire")
+                self._trigger_valley_reactions(tp.x, tp.y, 15.0 * ps, d)
+                self.popups.append(HudPopup("CATACLYSMIC METEOR IMPACT!", 0.5, 0.34, (255, 200, 100), large=True))
+
+            self.vfx.spawn_spell_3d(spell, self.staff_crystal_world, tgt, duration=0.96, power_scale=power_scale, on_impact=impact_arcane_meteor)
+
+    def _trigger_valley_reactions(
+        self,
+        wx: float,
+        wy: float,
+        radius: float,
+        damage: float,
+        is_cleave: bool = False,
+        is_lightning: bool = False,
+    ) -> None:
+        """Trigger Volatile Arcane Crystal chain novas, Meadow Sheep wool shearing, and Stone Guardian damage!"""
+        novas, banners = self.valley_toys.react_to_spell(
+            wx, wy, radius, damage, is_cleave=is_cleave, is_lightning=is_lightning
+        )
+        for idx_b, (txt, col) in enumerate(banners):
+            if "+500" in txt:
+                self.score += 500
+            elif "+1000" in txt:
+                self.score += 1000
+            self.popups.append(HudPopup(txt, 0.5, 0.25 + idx_b * 0.045, col, large=True))
+
+        for cx, cy in novas:
+            cz = self.world.terrain.get_height_at(cx, cy)
+            self.screen_shake = max(self.screen_shake, 16.0)
+            self.vfx.spawn_arcane_nova(Vec3(cx, cy, cz))
+            self.world.grass.add_blast(cx, cy, 16.0, strength=1.6)
+            self.city.apply_blast(cx, cy, cz, 12.5, power=1.25, mode="blast", color=(0.86, 0.35, 1.0, 1.0))
+            self._damage_monsters_in_radius(cx, cy, 14.5, 95.0, (225, 125, 255), element_tag="purple")
+
     def _update_black_flash_barrage(self) -> None:
         """Land queued Black Flash Barrage strikes as their visuals hit."""
         queue = getattr(self, "_barrage_queue", None)
@@ -973,11 +1399,11 @@ class Panda3DMageDuelApp:
                 )
             )
 
-        # 2. Active Lapse: Blue attraction, Maximum Uzumaki pull, Hollow Purple trench erasure & Kashimo Lightning!
+        # 2. Active Lapse: Blue attraction, Black Hole Rift pull, Hollow Purple trench erasure & Chain Lightning!
         for sp in self.vfx.active:
-            if sp.gesture in (GestureType.SPIDER, GestureType.L_SIGN) and sp.elapsed < sp.duration * 0.85:
-                pull_r = (26.0 if sp.gesture == GestureType.L_SIGN else 22.0) * sp.power_scale
-                pull_spd = (2.85 if sp.gesture == GestureType.L_SIGN else 1.85) * sp.power_scale
+            if sp.gesture in (GestureType.SPIDER, GestureType.L_SIGN, GestureType.VENOM_MIASMA) and sp.elapsed < sp.duration * 0.88:
+                pull_r = (26.0 if sp.gesture in (GestureType.L_SIGN, GestureType.VENOM_MIASMA) else 22.0) * sp.power_scale
+                pull_spd = (2.85 if sp.gesture in (GestureType.L_SIGN, GestureType.VENOM_MIASMA) else 1.85) * sp.power_scale
                 pull_center = Vec3(sp.target_pos.x, sp.target_pos.y, self.world.terrain.get_height_at(sp.target_pos.x, sp.target_pos.y) + 3.2)
                 self.city.pull(pull_center, pull_r * 0.8, sp.power_scale, dt)
                 for m in list(self.monsters):
@@ -986,7 +1412,7 @@ class Panda3DMageDuelApp:
                         m.x += dx * dt * pull_spd
                         m.y += dy * dt * pull_spd
                         m.strafe_offset = m.x - self.world.terrain.road_center_x(m.y)
-                        m.hp -= (36.0 if sp.gesture == GestureType.L_SIGN else 28.0) * sp.power_scale * dt
+                        m.hp -= (36.0 if sp.gesture == GestureType.L_SIGN else 30.0) * sp.power_scale * dt
                         if m.hp <= 0.0:
                             c_pop = (75, 195, 255) if sp.gesture == GestureType.L_SIGN else (235, 95, 255)
                             self._damage_monster_3d(m, 1.0, c_pop, element_tag="storm")
@@ -1167,9 +1593,21 @@ class Panda3DMageDuelApp:
         radius: float,
         depth_mult: float = 1.0,
     ) -> None:
-        """Deform the 3D terrain mesh & ignite/freeze/explode/regrow 3D medieval props."""
+        """Deform the 3D valley terrain, flatten grass, spray stream fountains & blast/freeze/regrow props."""
         gz = self.world.terrain.get_height_at(wx, wy)
         dm = min(1.8, max(0.8, depth_mult))
+
+        # Flatten nearby GPU wind-swaying grass & wildflowers!
+        self.world.grass.add_blast(wx, wy, radius * 1.55, strength=1.35 * dm)
+
+        # Tall white water spray fountain whenever an explosion hits the crystal valley stream!
+        sd_st, wz_st = self.world.terrain.stream_info(wx, wy)
+        if gesture != GestureType.THUMBS_UP and sd_st < STREAM_HALF_WIDTH + radius * 0.55:
+            self.vfx.spawn_water_spray(Vec3(wx, wy, wz_st), radius=radius)
+
+        # Trigger Volatile Arcane Crystals, Sheep & Guardian reactions on all blasts too!
+        if gesture != GestureType.THUMBS_UP:
+            self._trigger_valley_reactions(wx, wy, radius * 0.85, 45.0 * dm, is_lightning=(gesture == GestureType.PEACE))
 
         # Tear apart the destructible Shibuya city (buildings, cars, lamps, rubble)
         city_modes = {
@@ -1460,8 +1898,15 @@ class Panda3DMageDuelApp:
         active_sp = SPELLS_BY_GESTURE.get(active_gesture)
         ret_col = bgr_to_rgb(active_sp.color_bgr) if active_sp else (255, 235, 130)
 
-        # 1. Velocity-scaled 2D comet ribbon + aiming reticle (when manual closed)
+        # 1. Velocity-scaled 2D comet ribbon + Slow-Mo Slash Draw Line + aiming reticle
         if not self.manual.is_open:
+            if self.slash_draw_start is not None and self.slash_draw_cur is not None:
+                sx0, sy0 = int(self.slash_draw_start[0] * self.width), int(self.slash_draw_start[1] * self.height)
+                sx1, sy1 = int(self.slash_draw_cur[0] * self.width), int(self.slash_draw_cur[1] * self.height)
+                pygame.draw.line(surf, (80, 215, 255, 160), (sx0, sy0), (sx1, sy1), 10)
+                pygame.draw.line(surf, (255, 255, 255, 245), (sx0, sy0), (sx1, sy1), 3)
+                sl_lbl = self.font_sm.render("BULLET-TIME CLEAVE — RELEASE TO SLICE!", True, (135, 235, 255))
+                surf.blit(sl_lbl, (sx1 - sl_lbl.get_width() // 2, max(20, sy1 - 28)))
             if len(self.pointer_trail) >= 2:
                 pts = list(self.pointer_trail)
                 for idx in range(len(pts) - 1):
@@ -1506,9 +1951,9 @@ class Panda3DMageDuelApp:
             surf.blit(shd, (px + 2, py + 2))
             surf.blit(lbl, (px, py))
 
-        # 4. Top-Left Six-Eyes Sorcerer Panel (Vitality, Unlimited Cursed Energy, [M] JJK Technique Manual)
-        pygame.draw.rect(surf, (12, 14, 28, 224), (16, 14, 456, 112), border_radius=12)
-        pygame.draw.rect(surf, (95, 205, 255, 240), (16, 14, 456, 112), 2, border_radius=12)
+        # 4. Top-Left Sorcerer & Valley Panel
+        pygame.draw.rect(surf, (12, 16, 28, 224), (16, 14, 518, 122), border_radius=12)
+        pygame.draw.rect(surf, (95, 205, 255, 240), (16, 14, 518, 122), 2, border_radius=12)
 
         pygame.draw.rect(surf, (38, 18, 28, 245), (30, 26, 224, 22), border_radius=6)
         hp_w = int(224 * (self.hp / self.max_hp))
@@ -1527,18 +1972,39 @@ class Panda3DMageDuelApp:
         tag_txt = f"{self.combo}x BLACK FLASH ZONE!" if self.combo > 1 else "SIX EYES  •  UNLIMITED CE"
         tag_col = (255, 65, 95) if self.combo > 1 else (115, 235, 255)
         surf.blit(self.font_xs.render(tag_txt, True, tag_col), (270, 75))
-        surf.blit(self.font_xs.render("GOJO [1]Blue [2]Red [E]Purple [V]Void  SUKUNA [T][Y][Z][F]  YUJI [4][X][N]", True, (195, 215, 245)), (26, 88))
+        p_title, _, p_rgb = PLANET_META[self.world.planet]
+        surf.blit(self.font_xs.render(f"{p_title}  •  [WASD] Move [SPC] Jump [K] Sky [P] Warp", True, p_rgb), (26, 88))
+        surf.blit(self.font_xs.render("ARCANE [7]Cleave [8]Fire [9]Bolt [0]Hole [U]Zenith [J]Push [O]Meteor | Drag LMB=Slice", True, (195, 215, 245)), (26, 105))
 
-        # 5. Center Banner (auto-fits between top-left panel and top-right PiP!)
+        # Guardian Mini-Boss HP Bar when awakened!
+        if self.valley_toys.guardian_state not in ("sleep", "dead") and not self.manual.is_open:
+            bw, bh = 320, 16
+            bx_g = (self.width - bw) // 2
+            by_g = 68
+            pygame.draw.rect(surf, (20, 18, 28, 225), (bx_g - 4, by_g - 20, bw + 8, bh + 26), border_radius=7)
+            pygame.draw.rect(surf, (255, 165, 70, 240), (bx_g - 4, by_g - 20, bw + 8, bh + 26), 2, border_radius=7)
+            g_frac = max(0.0, self.valley_toys.guardian_hp / max(1.0, self.valley_toys.guardian_max_hp))
+            pygame.draw.rect(surf, (235, 85, 45, 250), (bx_g, by_g, int(bw * g_frac), bh), border_radius=5)
+            g_lbl = self.font_xs.render(f"ANCIENT STONE GUARDIAN  {int(self.valley_toys.guardian_hp)}/{int(self.valley_toys.guardian_max_hp)}", True, (255, 235, 200))
+            surf.blit(g_lbl, (bx_g + (bw - g_lbl.get_width()) // 2, by_g - 18))
+
+        # 5. Center Banner (auto-scales font so it never overlaps left panel or right PiP at any resolution!)
         if self.banner_timer > 0.0 and self.banner_text and not self.manual.is_open:
-            max_banner_w = self.width - 760
-            b_font = self.font_lg if self.font_lg.size(self.banner_text)[0] <= max_banner_w else self.font_md
+            left_edge = 490
+            right_edge = (self.width - 292) if self.show_pip else (self.width - 24)
+            max_banner_w = max(220, right_edge - left_edge)
+            if self.font_lg.size(self.banner_text)[0] <= max_banner_w:
+                b_font = self.font_lg
+            elif self.font_md.size(self.banner_text)[0] <= max_banner_w:
+                b_font = self.font_md
+            else:
+                b_font = self.font_sm
             lbl = b_font.render(self.banner_text, True, self.banner_color)
             shd = b_font.render(self.banner_text, True, (12, 10, 14))
-            center_zone_x = 468 + (self.width - 290 - 468) // 2
+            center_zone_x = left_edge + (right_edge - left_edge) // 2
             bx = center_zone_x - lbl.get_width() // 2
-            surf.blit(shd, (bx + 2, 26))
-            surf.blit(lbl, (bx, 24))
+            surf.blit(shd, (bx + 2, 24))
+            surf.blit(lbl, (bx, 22))
 
         # 6. Top-Right 2-Hand Webcam PiP Mirror + Live Hand Speed Gauge
         if self.show_pip and not self.manual.is_open:
@@ -1577,10 +2043,10 @@ class Panda3DMageDuelApp:
             if spd_r > 0.01:
                 pygame.draw.rect(surf, (*spd_c, 255), (px + 148, py + ph + 30, int(108 * spd_r), 10), border_radius=4)
 
-        # 7. Adaptive HD Bottom 22-Spell Unlimited Strip (2 sleek rows of 11 cards)
+        # 7. Adaptive HD Bottom 23-Spell Unlimited Strip (2 sleek rows of 12 cards)
         if self.show_hotbar and not self.manual.is_open:
             all_spells = list(SPELLS_BY_GESTURE.items())
-            cols = 11
+            cols = 12
             gx, gy = 5, 5
             cw = max(78, min(142, (self.width - 24 - (cols - 1) * gx) // cols))
             ch = 36
@@ -1643,6 +2109,8 @@ class Panda3DMageDuelApp:
         if self.base.mouseWatcherNode.hasMouse():
             mp = self.base.mouseWatcherNode.getMouse()
             mouse_norm = (mp.x * 0.5 + 0.5, 0.5 - mp.y * 0.5)
+            if self.slash_draw_start is not None:
+                self.slash_draw_cur = mouse_norm
 
         if key_gesture != GestureType.NONE:
             active_gesture = key_gesture
@@ -1653,6 +2121,13 @@ class Panda3DMageDuelApp:
             tracked = True
         elif cam_state.camera_active and cam_state.hands:
             active_gesture = cam_state.resolved_gesture
+            # Kinetic Hand Motion Skills from game_web:
+            # 1) Pushing Open Palm rapidly toward webcam -> Force Push!
+            if active_gesture == GestureType.OPEN_PALM and cam_state.palm_growth > 1.35:
+                active_gesture = GestureType.FORCE_PUSH
+            # 2) Slamming Fist rapidly downward -> Arcane Meteor!
+            elif active_gesture == GestureType.FIST and cam_state.hand_velocity[1] > 1.85:
+                active_gesture = GestureType.ARCANE_METEOR
             aim_norm = cam_state.norm_aim
             h_vel = cam_state.hand_velocity
             h_spd = cam_state.hand_speed

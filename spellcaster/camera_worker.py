@@ -23,6 +23,7 @@ class CameraFrameState:
     norm_palm: Tuple[float, float] = (0.5, 0.6)
     hand_velocity: Tuple[float, float] = (0.0, 0.0)
     hand_speed: float = 0.0
+    palm_growth: float = 0.0
     preview_rgb: Optional[np.ndarray] = None
     fps: float = 0.0
     camera_active: bool = False
@@ -200,6 +201,15 @@ class CameraGestureWorker:
                         vel_smooth[1] = vel_smooth[1] * 0.55 + inst_vy * 0.45
                     prev_track_pt = track_pt
 
+                    # Kinetic palm growth rate (pushing open palm toward camera -> Force Push skill!)
+                    pts_p = primary.landmarks_px
+                    cur_ps = max(12.0, ((pts_p[0][0] - pts_p[9][0]) ** 2 + (pts_p[0][1] - pts_p[9][1]) ** 2) ** 0.5)
+                    prev_ps = getattr(self, "_prev_palm_px", None)
+                    inst_growth = ((cur_ps / prev_ps) - 1.0) / dt if prev_ps is not None else 0.0
+                    self._prev_palm_px = cur_ps
+                    palm_growth = getattr(self, "_smooth_growth", 0.0) * 0.65 + inst_growth * 0.35
+                    self._smooth_growth = palm_growth
+
                     hand_speed = float((vel_smooth[0] ** 2 + vel_smooth[1] ** 2) ** 0.5)
                     if hand_speed > 0.08:
                         end_x = int(round(palm_px[0] + vel_smooth[0] * 65.0))
@@ -217,6 +227,9 @@ class CameraGestureWorker:
                     norm_aim = (0.5, 0.5)
                     norm_palm = (0.5, 0.6)
                     prev_track_pt = None
+                    self._prev_palm_px = None
+                    self._smooth_growth = 0.0
+                    palm_growth = 0.0
                     vel_smooth[0] *= 0.6
                     vel_smooth[1] *= 0.6
                     hand_speed = float((vel_smooth[0] ** 2 + vel_smooth[1] ** 2) ** 0.5)
@@ -233,6 +246,7 @@ class CameraGestureWorker:
                         norm_palm=norm_palm,
                         hand_velocity=(vel_smooth[0], vel_smooth[1]),
                         hand_speed=hand_speed,
+                        palm_growth=palm_growth,
                         preview_rgb=preview_rgb,
                         fps=fps_smooth,
                         camera_active=True,

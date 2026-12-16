@@ -19,10 +19,10 @@ class GestureType(str, Enum):
     THUMBS_UP = "THUMBS_UP"         # [6] Reverse Cursed Technique
     SPIDER = "SPIDER"               # Pose: thumb + index + pinky (also casts Hollow Purple)
     HORNS = "HORNS"                 # Pose: index + pinky (canon Hollow Purple sign / Enmaten half)
-    THREE_FINGERS = "THREE_FINGERS" # Pose only
-    SHAKA = "SHAKA"                 # Pose only
+    THREE_FINGERS = "THREE_FINGERS" # [7] Arcane Cleave (Earth-Rending 72m Slash + Exact Mesh Slice)
+    SHAKA = "SHAKA"                 # [8] Solar Fireball (Boiling FBM Magma Sphere)
     STAR_PINCH = "STAR_PINCH"       # [E] Gojo - Hollow Technique: Purple
-    PINKY_SPARK = "PINKY_SPARK"     # Pose only
+    PINKY_SPARK = "PINKY_SPARK"     # [9] Chain Arcane Lightning (Branching Bolt)
     VULCAN_BLADE = "VULCAN_BLADE"   # [T] Sukuna - Dismantle
     CLAW_THORN = "CLAW_THORN"       # [Y] Sukuna - Cleave
     CROSSED_FINGERS = "CROSSED_FINGERS"  # Pose: middle crossed over index (Gojo's Unlimited Void sign)
@@ -33,7 +33,10 @@ class GestureType(str, Enum):
     DUAL_HORNS = "DUAL_HORNS"              # [N] Yuji - Piercing Blood
     DUAL_SPIDER = "DUAL_SPIDER"            # [G] Gojo - Unlimited Hollow Nuke
     SOLAR_SPIRIT = "SOLAR_SPIRIT"          # [F] Sukuna - Divine Flame: Open (Fuga)
-    VENOM_MIASMA = "VENOM_MIASMA"          # Unused slot
+    VENOM_MIASMA = "VENOM_MIASMA"          # [0] Relativistic Black Hole (Planet Warp Rift)
+    ARCANE_ZENITH = "ARCANE_ZENITH"        # [U] Zenith: Solar Cataclysm (Levitation + Miniature Sun)
+    FORCE_PUSH = "FORCE_PUSH"              # [J] Telekinetic Force Push (Cone Shockwave + Warp Trigger)
+    ARCANE_METEOR = "ARCANE_METEOR"        # [O] Cataclysmic Meteor (Tumbling 3D Boulder + Seismic Wave)
 
 
 class SpellCategory(str, Enum):
@@ -407,6 +410,151 @@ SPELLS_BY_GESTURE: Dict[GestureType, SpellSpec] = {
         lore="CANON SIGN: palms pressed together to compress blood before firing Piercing Blood.",
         sorcerer="YUJI",
     ),
+    # --- 7 ARCANE VALLEY SPELLS & SKILLS (PORTED FROM GAME_WEB) ---
+    GestureType.THREE_FINGERS: SpellSpec(
+        gesture=GestureType.THREE_FINGERS,
+        gesture_label="Trident Slash / Pinch-Drag",
+        finger_hint="3 Fingers Up OR Hold & Drag Left Mouse in Slow-Mo!",
+        spell_name="Arcane Cleave",
+        category=SpellCategory.OFFENSE,
+        element="World-Rending Blade",
+        color_bgr=(255, 215, 110),
+        mana_cost=0.0,
+        cooldown=0.32,
+        damage=88.0,
+        radius=280.0,
+        charge_time=0.18,
+        description="game_web Cleave! Slices 3D trees, monuments & cottages cleanly in two with glowing cooling cut-caps and carves a 72m canyon trench across the valley!",
+        is_two_handed=False,
+        hand_diagrams=((False, True, True, True, False),),
+        key_hint="7",
+        lore="Hold & drag Left Mouse (or cast Trident pose) to enter precision Bullet-Time Slow-Mo and slice matter along an exact 3D plane!",
+        sorcerer="ARCANE",
+    ),
+    GestureType.SHAKA: SpellSpec(
+        gesture=GestureType.SHAKA,
+        gesture_label="Shaka Flame Sign",
+        finger_hint="Thumb + Pinky Extended (Hold to Charge!)",
+        spell_name="Solar Fireball",
+        category=SpellCategory.CHARGEABLE,
+        element="Boiling Solar Magma",
+        color_bgr=(55, 145, 255),
+        mana_cost=0.0,
+        cooldown=0.34,
+        damage=78.0,
+        radius=240.0,
+        charge_time=0.20,
+        description="game_web Fireball! Hurls a displaced FBM magma sphere with smoke & ember wake that blasts craters, sprays stream fountains & shatters props!",
+        is_two_handed=False,
+        hand_diagrams=((True, False, False, False, True),),
+        key_hint="8",
+        is_chargeable=True,
+        max_charge_time=1.45,
+        tier_names=("Solar Fireball", "Greater Magma Orb", "CATACLYSMIC FIREBALL"),
+        sorcerer="ARCANE",
+    ),
+    GestureType.PINKY_SPARK: SpellSpec(
+        gesture=GestureType.PINKY_SPARK,
+        gesture_label="Arcane Conduit (Pinky)",
+        finger_hint="Single Pinky Raised (Hold to Charge!)",
+        spell_name="Chain Lightning",
+        category=SpellCategory.CROWD_CONTROL,
+        element="Arcane Storm",
+        color_bgr=(255, 220, 120),
+        mana_cost=0.0,
+        cooldown=0.38,
+        damage=72.0,
+        radius=265.0,
+        charge_time=0.20,
+        description="game_web Lightning! Strikes with a flickering forked 3D bolt, chaining across 3 nearby targets, energizing pylons & electro-poofing sheep!",
+        is_two_handed=False,
+        hand_diagrams=((False, False, False, False, True),),
+        key_hint="9",
+        is_chargeable=True,
+        max_charge_time=1.40,
+        tier_names=("Arcane Bolt", "Forked Tempest", "THUNDERSTORM CHAIN"),
+        sorcerer="ARCANE",
+    ),
+    GestureType.VENOM_MIASMA: SpellSpec(
+        gesture=GestureType.VENOM_MIASMA,
+        gesture_label="Dual Shaka / Rift Sign",
+        finger_hint="Both Hands: Shaka (Thumb+Pinky) OR Press [0]",
+        spell_name="Black Hole Rift",
+        category=SpellCategory.ULTIMATE,
+        element="Relativistic Singularity",
+        color_bgr=(255, 115, 195),
+        mana_cost=0.0,
+        cooldown=1.45,
+        damage=115.0,
+        radius=340.0,
+        charge_time=0.28,
+        description="game_web Black Hole! Opens an event horizon + swirling GLSL accretion disk that spirals matter in. Walk into it or Force Push it to WARP PLANETS!",
+        is_two_handed=True,
+        hand_diagrams=((True, False, False, False, True), (True, False, False, False, True)),
+        key_hint="0",
+        lore="Walk into the singularity or fire Force Push [J] into it to warp between Verdant Meadow, Crimson Ares & Aetheria Prime!",
+        sorcerer="ARCANE",
+    ),
+    GestureType.ARCANE_ZENITH: SpellSpec(
+        gesture=GestureType.ARCANE_ZENITH,
+        gesture_label="Dual Trident / Zenith",
+        finger_hint="Both Hands: 3 Fingers Up (Hold to Levitate!) OR Hold [U]",
+        spell_name="Zenith: Solar Sun",
+        category=SpellCategory.CHARGEABLE,
+        element="Solar Ultimate + Levitation",
+        color_bgr=(85, 225, 255),
+        mana_cost=0.0,
+        cooldown=1.80,
+        damage=172.0,
+        radius=420.0,
+        charge_time=0.28,
+        description="game_web Zenith! Hold to LEVITATE high above the valley while summoning a colossal miniature Sun & golden hexagram sigil, then hurl it down!",
+        is_two_handed=True,
+        hand_diagrams=((False, True, True, True, False), (False, True, True, True, False)),
+        key_hint="U",
+        is_chargeable=True,
+        max_charge_time=1.75,
+        tier_names=("Rising Sun", "Solar Zenith", "ZENITH CATACLYSM"),
+        sorcerer="ARCANE",
+    ),
+    GestureType.FORCE_PUSH: SpellSpec(
+        gesture=GestureType.FORCE_PUSH,
+        gesture_label="Palm Thrust / [J]",
+        finger_hint="Push Open Palm toward Camera OR Press [J]",
+        spell_name="Force Push",
+        category=SpellCategory.DEFENSE,
+        element="Telekinetic Shockwave",
+        color_bgr=(255, 165, 205),
+        mana_cost=0.0,
+        cooldown=0.52,
+        damage=52.0,
+        radius=250.0,
+        charge_time=0.16,
+        description="game_web Force Push! Unleashes triple telekinetic shockwave rings + hexagram sigil, hurling curses & rubble and triggering Black Hole Planet Warps!",
+        is_two_handed=False,
+        hand_diagrams=((True, True, True, True, True),),
+        key_hint="J",
+        sorcerer="ARCANE",
+    ),
+    GestureType.ARCANE_METEOR: SpellSpec(
+        gesture=GestureType.ARCANE_METEOR,
+        gesture_label="Fist Slam / [O]",
+        finger_hint="Slam Fist Downward Rapidly OR Press [O]",
+        spell_name="Arcane Meteor",
+        category=SpellCategory.AOE_OFFENSE,
+        element="Orbital Boulder",
+        color_bgr=(95, 195, 255),
+        mana_cost=0.0,
+        cooldown=0.95,
+        damage=118.0,
+        radius=310.0,
+        charge_time=0.20,
+        description="game_web Meteor! Calls a blazing 3D boulder onto a warning rune sigil, digging a deep bowl crater, shattering into boulders & rolling a seismic wave!",
+        is_two_handed=False,
+        hand_diagrams=((False, False, False, False, False),),
+        key_hint="O",
+        sorcerer="ARCANE",
+    ),
 }
 
 SINGLE_HAND_SPELLS: Dict[GestureType, SpellSpec] = {
@@ -483,5 +631,12 @@ def resolve_dual_hand_gesture(
         g1 == GestureType.STAR_PINCH and g2 == GestureType.STAR_PINCH
     ):
         return GestureType.DUAL_SPIDER
+    # Arcane Valley 2-Hand Ultimates: Dual Shaka -> Black Hole Rift, Dual Three-Fingers -> Zenith Solar Sun!
+    if (g1 == GestureType.SHAKA and g2 == GestureType.SHAKA) or (
+        g1 == GestureType.PINKY_SPARK and g2 == GestureType.PINKY_SPARK
+    ):
+        return GestureType.VENOM_MIASMA
+    if g1 == GestureType.THREE_FINGERS and g2 == GestureType.THREE_FINGERS:
+        return GestureType.ARCANE_ZENITH
     return None
 

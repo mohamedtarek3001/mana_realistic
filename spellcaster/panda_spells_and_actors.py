@@ -17,18 +17,23 @@ from panda3d.core import (
 )
 
 from spellcaster.electricity_vfx import BoltPath3D, LiveElectricityArcSystem
+from spellcaster.gltf_loader import ValleyAssetKit
 from spellcaster.hd_shaders import (
     HDAssetLibrary,
+    apply_accretion_shader,
     apply_energy_flow_shader,
     apply_plasma_orb_shader,
+    apply_sigil_shader,
 )
 from spellcaster.mesh_builder import (
     DeformableHighlandTerrain,
     RGBA,
     make_box_node,
+    make_crescent_arc_node,
     make_cylinder_node,
     make_ring_disc_node,
     make_sphere_node,
+    make_uv_quad_node,
 )
 from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellSpec
 
@@ -1065,12 +1070,90 @@ class SpellVFXManager3D:
             render_root.setLight(pl_np)
             self.light_pool.append((pl_np, pl))
 
+        # Live Zenith Solar Charge Preview (overhead miniature sun + ground rotating golden hexagram sigil)
+        self.zenith_preview_sun = make_sphere_node("zenith_preview_sun", 1.0, 22, 28, color=(1.0, 0.88, 0.35, 1.0))
+        apply_plasma_orb_shader(self.zenith_preview_sun, (1.0, 0.96, 0.72, 1.0), (1.0, 0.32, 0.04, 0.96), intensity=1.85, turbulence=1.8)
+        self.zenith_preview_sun.reparentTo(self.vfx_root)
+        self.zenith_preview_sun.hide()
+
+        self.zenith_preview_sigil = make_uv_quad_node("zenith_preview_sigil", 2.0, 2.0, vertical=False)
+        apply_sigil_shader(self.zenith_preview_sigil, (1.0, 0.78, 0.22, 1.0), alpha=0.85)
+        self.zenith_preview_sigil.reparentTo(self.vfx_root)
+        self.zenith_preview_sigil.hide()
+
+    def update_zenith_preview(self, charge: float, sun_pos: Vec3, ground_pos: Vec3, time_sec: float) -> None:
+        """Port of game_web/src/spells.ts updateZenithPreview(): growing overhead sun + ground rune circle!"""
+        if charge <= 0.02:
+            self.zenith_preview_sun.hide()
+            self.zenith_preview_sigil.hide()
+            return
+        self.zenith_preview_sun.show()
+        self.zenith_preview_sigil.show()
+        ease = 1.0 - (1.0 - charge) * (1.0 - charge)
+        sun_r = 0.8 + ease * 3.8
+        self.zenith_preview_sun.setPos(sun_pos)
+        self.zenith_preview_sun.setScale(sun_r)
+        self.zenith_preview_sun.setShaderInput("u_time", float(time_sec * 1.6))
+
+        sig_r = 4.2 + ease * 11.5
+        self.zenith_preview_sigil.setPos(ground_pos + Vec3(0.0, 0.0, 0.22))
+        self.zenith_preview_sigil.setScale(sig_r)
+        self.zenith_preview_sigil.setShaderInput("u_time", float(time_sec * 1.5))
+        self.zenith_preview_sigil.setShaderInput("u_alpha", float(0.55 + charge * 0.45))
+
+        if self.rng.random() < 0.75:
+            ang = self.rng.uniform(0.0, 2.0 * math.pi)
+            rr = sig_r * self.rng.uniform(0.4, 0.95)
+            p_em = ground_pos + Vec3(math.cos(ang) * rr, math.sin(ang) * rr, 0.3)
+            self.particles.emit_burst(p_em, (1.0, 0.82, 0.28, 0.9), count=1, speed=2.5, start_scale=0.55 + charge * 0.4, end_scale=0.1, upward_bias=6.5)
+
+    def spawn_transient_sigil(self, pos: Vec3, color_rgba: RGBA, start_r: float, end_r: float, duration: float = 0.75) -> None:
+        """Spawn an expanding dual-hexagram arcane magic circle on the valley floor."""
+        root = self.vfx_root.attachNewNode("transient_sigil")
+        quad = make_uv_quad_node("sigil_quad", 2.0, 2.0, vertical=False)
+        apply_sigil_shader(quad, color_rgba, alpha=0.92)
+        quad.setPos(pos + Vec3(0.0, 0.0, 0.22))
+        quad.setScale(start_r)
+        quad.reparentTo(root)
+        self.active.append(
+            ActiveSpell3D(
+                gesture=GestureType.NONE,
+                root_np=root,
+                sub_nodes=[quad],
+                start_pos=Vec3(start_r, end_r, 0.0),
+                target_pos=pos,
+                color_rgba=color_rgba,
+                duration=duration,
+                impact_triggered=True,
+            )
+        )
+
+    def spawn_arcane_nova(self, pos: Vec3) -> None:
+        """Chain-reaction crystalline blast when shattering a Volatile Arcane Mana Crystal."""
+        self.spawn_transient_sigil(pos, (0.85, 0.35, 1.0, 1.0), 1.6, 10.5, duration=0.72)
+        self.particles.emit_burst(pos + Vec3(0, 0, 1.5), (0.88, 0.35, 1.0, 0.98), count=32, speed=16.5, start_scale=1.2, end_scale=3.4)
+        self.particles.emit_burst(pos + Vec3(0, 0, 1.5), (0.30, 0.90, 1.0, 0.95), count=20, speed=13.0, start_scale=0.9, end_scale=2.6)
+
+    def spawn_water_spray(self, pos: Vec3, radius: float = 6.0) -> None:
+        """Tall white-turquoise splash fountain whenever an explosion strikes the valley stream!"""
+        cnt = min(38, int(16 + radius * 2.0))
+        self.particles.emit_burst(pos + Vec3(0, 0, 0.4), (0.86, 0.97, 1.0, 0.92), count=cnt, speed=8.5, start_scale=0.85, end_scale=2.4, life_range=(0.55, 1.05), upward_bias=11.5)
+
+    def spawn_exit_portal(self, pos: Vec3, fwd_dir: Vec3) -> None:
+        """Radiant White-Hole emergence portal on the newly arrived planet!"""
+        portal_at = pos + fwd_dir * 6.0 + Vec3(0.0, 0.0, 2.6)
+        self.spawn_transient_sigil(pos, (0.45, 0.95, 1.0, 1.0), 1.5, 11.0, duration=0.95)
+        self.particles.emit_burst(portal_at, (0.45, 0.95, 1.0, 1.0), count=36, speed=16.0, start_scale=1.4, end_scale=3.8)
+        self.particles.emit_burst(portal_at, (0.88, 0.42, 1.0, 0.95), count=24, speed=13.0, start_scale=1.1, end_scale=3.0)
+
     def clear(self) -> None:
         for sp in self.active:
             sp.root_np.removeNode()
         self.active.clear()
         self.particles.clear()
         self.electricity.clear()
+        self.zenith_preview_sun.hide()
+        self.zenith_preview_sigil.hide()
         for _, pl in self.light_pool:
             pl.setColor(Vec4(0.0, 0.0, 0.0, 1.0))
 
@@ -1331,6 +1414,136 @@ class SpellVFXManager3D:
             nova.setPos(target_pos + Vec3(0, 0, 3.0))
             nova.reparentTo(root)
             subs = [b1, b2, nova]
+
+        elif g == GestureType.THREE_FINGERS:
+            # game_web ARCANE CLEAVE: Expanding GLSL Crescent Blade + 72m Glowing Ground Cleft Ribbon!
+            threshold = 0.18
+            lib = HDAssetLibrary.get()
+            arc = make_crescent_arc_node("cleave_crescent", 2.1, 3.4, math.pi * 0.95)
+            arc.setShader(lib.slash_shader, 10)
+            arc.setShaderInput("u_color", Vec4(0.35, 0.85, 1.0, 1.0))
+            arc.setShaderInput("u_alpha", 1.0)
+            arc.setTransparency(TransparencyAttrib.MAlpha)
+            arc.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
+            arc.setDepthWrite(False)
+            arc.reparentTo(root)
+
+            cleft = make_uv_quad_node("cleave_ground_cleft", 2.6 * ps, 68.0 * ps, vertical=False)
+            cleft.setShader(lib.cleft_shader, 10)
+            cleft.setShaderInput("u_color", Vec4(0.28, 0.82, 1.0, 1.0))
+            cleft.setShaderInput("u_alpha", 0.95)
+            cleft.setTransparency(TransparencyAttrib.MAlpha)
+            cleft.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
+            cleft.setDepthWrite(False)
+            cleft.reparentTo(root)
+            subs = [arc, cleft]
+
+        elif g == GestureType.SHAKA:
+            # game_web SOLAR FIREBALL: Boiling displaced FBM magma core + corona shell + impact burst & sigil!
+            threshold = 0.42
+            orb = make_sphere_node("solar_fireball_core", 0.65 * ps, 20, 26, color=(1.0, 0.62, 0.12, 1.0))
+            apply_plasma_orb_shader(orb, (1.0, 0.96, 0.68, 1.0), (0.95, 0.24, 0.02, 0.98), intensity=1.85, turbulence=1.9)
+            orb.reparentTo(root)
+            shell = make_sphere_node("solar_fireball_shell", 1.08 * ps, 16, 20, color=(1.0, 0.42, 0.08, 0.48))
+            apply_plasma_orb_shader(shell, (1.0, 0.75, 0.25, 0.46), (1.0, 0.18, 0.02, 0.40), intensity=1.4, turbulence=2.3, additive=True)
+            shell.reparentTo(orb)
+            ring = make_uv_quad_node("fireball_sigil", 2.0, 2.0, vertical=False)
+            apply_sigil_shader(ring, (1.0, 0.55, 0.15, 1.0), alpha=0.92)
+            ring.reparentTo(root)
+            ring.hide()
+            subs = [orb, ring, shell]
+
+        elif g == GestureType.VENOM_MIASMA:
+            # game_web RELATIVISTIC BLACK HOLE: Pitch-black event horizon + photon rim + GLSL Accretion Disk!
+            threshold = 0.15
+            bh_pos = target_pos + Vec3(0.0, 0.0, 3.0)
+            core_bh = make_sphere_node("bh_horizon", 1.65 * ps, 22, 26, color=(0.0, 0.0, 0.0, 1.0))
+            core_bh.setPos(bh_pos)
+            core_bh.reparentTo(root)
+            rim_bh = make_sphere_node("bh_photon_rim", 1.98 * ps, 18, 22, color=(0.72, 0.32, 1.0, 0.42))
+            rim_bh.setTransparency(TransparencyAttrib.MAlpha)
+            rim_bh.setAttrib(ColorBlendAttrib.make(ColorBlendAttrib.MAdd, ColorBlendAttrib.OIncomingAlpha, ColorBlendAttrib.OOne))
+            rim_bh.setDepthWrite(False)
+            rim_bh.setPos(bh_pos)
+            rim_bh.reparentTo(root)
+
+            disk_bh = make_uv_quad_node("bh_accretion_disk", 9.6 * ps, 9.6 * ps, vertical=False)
+            apply_accretion_shader(disk_bh, alpha=1.0)
+            disk_bh.setPos(bh_pos)
+            disk_bh.setP(22.0)
+            disk_bh.reparentTo(root)
+
+            lens_bh = make_uv_quad_node("bh_lens_disk", 8.8 * ps, 8.8 * ps, vertical=True)
+            apply_accretion_shader(lens_bh, alpha=0.72)
+            lens_bh.setPos(bh_pos)
+            lens_bh.reparentTo(root)
+
+            sig_bh = make_uv_quad_node("bh_ground_sigil", 11.0 * ps, 11.0 * ps, vertical=False)
+            apply_sigil_shader(sig_bh, (0.72, 0.30, 1.0, 1.0), alpha=0.85)
+            sig_bh.setPos(target_pos + Vec3(0.0, 0.0, 0.22))
+            sig_bh.reparentTo(root)
+            subs = [core_bh, rim_bh, disk_bh, lens_bh, sig_bh]
+
+        elif g == GestureType.ARCANE_ZENITH:
+            # game_web ZENITH SOLAR CATACLYSM: Miniature Sun + Giant Golden Hexagram Sigil + Solar Pillar!
+            threshold = 0.44
+            sun_r = 3.6 * min(1.6, ps)
+            sun = make_sphere_node("zenith_sun", sun_r, 24, 30, color=(1.0, 0.90, 0.38, 1.0))
+            apply_plasma_orb_shader(sun, (1.0, 0.98, 0.78, 1.0), (1.0, 0.34, 0.04, 0.98), intensity=2.0, turbulence=1.9)
+            sun.reparentTo(root)
+            sig = make_uv_quad_node("zenith_sigil", 22.0 * min(1.5, ps), 22.0 * min(1.5, ps), vertical=False)
+            apply_sigil_shader(sig, (1.0, 0.78, 0.22, 1.0), alpha=0.95)
+            sig.setPos(target_pos + Vec3(0.0, 0.0, 0.25))
+            sig.reparentTo(root)
+            pillar = make_cylinder_node("zenith_pillar", sun_r * 1.15, sun_r * 0.65, 28.0, slices=20, capped=False)
+            apply_energy_flow_shader(pillar, (1.0, 0.96, 0.68, 1.0), (1.0, 0.36, 0.05, 1.0), alpha=0.88, additive=True)
+            pillar.reparentTo(root)
+            pillar.hide()
+            wave_r = make_ring_disc_node("zenith_wave", 0.72, 1.05, 36, color=(1.0, 0.85, 0.35, 0.94))
+            apply_energy_flow_shader(wave_r, (1.0, 0.96, 0.75, 1.0), (1.0, 0.38, 0.08, 1.0), alpha=0.94, additive=True)
+            wave_r.reparentTo(root)
+            wave_r.hide()
+            subs = [sun, sig, pillar, wave_r]
+
+        elif g == GestureType.FORCE_PUSH:
+            # game_web FORCE PUSH: Triple staggered telekinetic shockwave rings + violet hexagram sigil!
+            threshold = 0.15
+            for r_i in range(3):
+                ring_p = make_ring_disc_node(f"push_ring_{r_i}", 0.74, 1.0, 32, color=(0.76, 0.56, 1.0, 0.90))
+                apply_energy_flow_shader(ring_p, (0.90, 0.80, 1.0, 1.0), (0.55, 0.32, 1.0, 1.0), alpha=0.88, additive=True)
+                ring_p.reparentTo(root)
+                subs.append(ring_p)
+            sig_p = make_uv_quad_node("push_sigil", 7.5 * ps, 7.5 * ps, vertical=False)
+            apply_sigil_shader(sig_p, (0.72, 0.48, 1.0, 1.0), alpha=0.85)
+            sig_p.setPos(start_pos.x, start_pos.y + 3.0, target_pos.z + 0.22)
+            sig_p.reparentTo(root)
+            subs.append(sig_p)
+
+        elif g == GestureType.ARCANE_METEOR:
+            # game_web METEOR: Tumbling 3D Quaternius Rock_B wrapped in solar fire + warning ground sigil!
+            threshold = 0.56
+            rock_holder = root.attachNewNode("meteor_boulder")
+            kit_rock = ValleyAssetKit.get().get_kit_node("Rock_B")
+            if kit_rock is not None:
+                rk = kit_rock.copyTo(rock_holder)
+                rk.setScale(2.1 * ps)
+            else:
+                rk = make_sphere_node("meteor_fallback", 2.1 * ps, 14, 18, color=(0.45, 0.35, 0.28, 1.0))
+                rk.reparentTo(rock_holder)
+            glow_m = make_sphere_node("meteor_glow", 2.4 * ps, 16, 20, color=(1.0, 0.48, 0.10, 0.55))
+            apply_plasma_orb_shader(glow_m, (1.0, 0.90, 0.45, 0.62), (1.0, 0.24, 0.04, 0.52), intensity=1.7, turbulence=2.0, additive=True)
+            glow_m.reparentTo(rock_holder)
+
+            warn_sig = make_uv_quad_node("meteor_warn_sigil", 9.5 * ps, 9.5 * ps, vertical=False)
+            apply_sigil_shader(warn_sig, (1.0, 0.45, 0.12, 1.0), alpha=0.90)
+            warn_sig.setPos(target_pos + Vec3(0.0, 0.0, 0.24))
+            warn_sig.reparentTo(root)
+
+            ring_m = make_ring_disc_node("meteor_shock", 0.68, 1.04, 36, color=(1.0, 0.62, 0.20, 0.92))
+            apply_energy_flow_shader(ring_m, (1.0, 0.94, 0.65, 1.0), (1.0, 0.32, 0.06, 1.0), alpha=0.92, additive=True)
+            ring_m.reparentTo(root)
+            ring_m.hide()
+            subs = [rock_holder, warn_sig, ring_m, glow_m]
 
         entry = ActiveSpell3D(
             gesture=g,
@@ -1788,6 +2001,155 @@ class SpellVFXManager3D:
                     nova.setScale((2.5 + st * 26.0) * ps)
                     nova.setShaderInput("u_intensity", float(2.6 * (1.0 - st)))
                 light_sources.append((sp.target_pos + Vec3(0, 0, 4.0), sp.color_rgba, 4.5 * ps))
+
+            elif g == GestureType.NONE and sp.sub_nodes:
+                # Transient expanding ground rune sigil
+                quad = sp.sub_nodes[0]
+                r0, r1 = sp.start_pos.x, sp.start_pos.y
+                quad.setScale(r0 + (r1 - r0) * math.sqrt(p))
+                quad.setShaderInput("u_alpha", float((1.0 - p) * 0.95))
+
+            elif g == GestureType.THREE_FINGERS:
+                # game_web ARCANE CLEAVE: Expanding crescent blade sweeping 72m + glowing ground cleft!
+                arc, cleft = sp.sub_nodes[0], sp.sub_nodes[1]
+                fwd = sp.target_pos - sp.start_pos
+                fwd.z = 0.0
+                if fwd.length() < 0.1:
+                    fwd = Vec3(0.0, 1.0, 0.0)
+                fwd.normalize()
+                yaw = math.degrees(math.atan2(-fwd.x, fwd.y))
+                blade_pos = sp.start_pos + fwd * (p * 74.0 * ps)
+                blade_pos.z = max(blade_pos.z, sp.target_pos.z + 1.8)
+                arc.setPos(blade_pos)
+                arc.setHpr(yaw, 18.0, 16.0)
+                grow = (1.0 + p * 4.8) * ps
+                arc.setScale(grow)
+                arc.setShaderInput("u_alpha", float(max(0.0, 1.0 - max(0.0, p - 0.65) / 0.35)))
+
+                mid_c = sp.start_pos + fwd * (34.0 * ps)
+                cleft.setPos(mid_c.x, mid_c.y, sp.target_pos.z + 0.25)
+                cleft.setH(yaw)
+                cleft.setShaderInput("u_alpha", float((1.0 - p) ** 1.4))
+                if self.rng.random() < 0.75:
+                    self.particles.emit_burst(blade_pos, (0.35, 0.88, 1.0, 0.9), count=2, speed=6.5, start_scale=0.65, end_scale=0.15)
+                light_sources.append((blade_pos, (0.35, 0.88, 1.0, 1.0), 3.2 * (1.0 - p)))
+
+            elif g == GestureType.SHAKA:
+                # game_web SOLAR FIREBALL: Parabolic magma flight -> sigil & lingering ember detonation!
+                orb, ring, _shell = sp.sub_nodes[0], sp.sub_nodes[1], sp.sub_nodes[2]
+                if p < 0.42:
+                    ft = p / 0.42
+                    pos = sp.start_pos + (sp.target_pos + Vec3(0, 0, 1.4) - sp.start_pos) * ft
+                    pos.z += math.sin(ft * math.pi) * 3.2
+                    orb.setPos(pos)
+                    if self.rng.random() < 0.85:
+                        self.particles.emit_burst(pos, (1.0, 0.58, 0.12, 0.9), count=2, speed=3.8, start_scale=0.8 * ps, end_scale=0.15)
+                    light_sources.append((pos, (1.0, 0.58, 0.16, 1.0), 3.0 * ps))
+                else:
+                    if not orb.isHidden():
+                        orb.hide()
+                        ring.show()
+                        self.particles.emit_burst(sp.target_pos + Vec3(0, 0, 1.2), (1.0, 0.58, 0.14, 1.0), count=int(28 * ps), speed=16.5 * ps, start_scale=1.6 * ps, end_scale=4.4 * ps)
+                    et = (p - 0.42) / 0.58
+                    ring.setPos(sp.target_pos + Vec3(0, 0, 0.24))
+                    ring.setScale((1.8 + et * 10.5) * ps)
+                    ring.setShaderInput("u_alpha", float(max(0.0, 1.0 - et)))
+                    if self.rng.random() < 0.55:
+                        ang = self.rng.uniform(0.0, 2.0 * math.pi)
+                        rr = self.rng.uniform(0.0, 3.8 * ps)
+                        self.particles.emit_burst(sp.target_pos + Vec3(math.cos(ang) * rr, math.sin(ang) * rr, 0.25), (1.0, 0.65, 0.18, 0.9), count=1, speed=2.0, start_scale=0.5, end_scale=0.08, upward_bias=4.2)
+                    light_sources.append((sp.target_pos + Vec3(0, 0, 2.5), (1.0, 0.58, 0.18, 1.0), 3.6 * ps * (1.0 - et)))
+
+            elif g == GestureType.VENOM_MIASMA:
+                # game_web RELATIVISTIC BLACK HOLE: Swirling accretion disk + inward particle spiral!
+                core_bh, rim_bh, disk_bh, lens_bh, sig_bh = sp.sub_nodes
+                open_k = min(1.0, p / 0.10)
+                close_k = max(0.02, (1.0 - p) / 0.12) if p > 0.88 else 1.0
+                sc_bh = open_k * close_k * (1.0 + 0.04 * math.sin(time_sec * 6.0))
+                bh_pos = sp.target_pos + Vec3(0.0, 0.0, 3.0)
+                sp.current_pos = Vec3(bh_pos)
+                for n_bh in (core_bh, rim_bh, disk_bh, lens_bh):
+                    n_bh.setScale(sc_bh)
+                disk_bh.setH((time_sec * 110.0) % 360.0)
+                disk_bh.setShaderInput("u_Alpha" if False else "u_alpha", float(close_k))
+                lens_bh.setShaderInput("u_alpha", float(close_k * 0.72))
+                sig_bh.setShaderInput("u_alpha", float(close_k * 0.85))
+                if self.rng.random() < 0.85:
+                    ang = self.rng.uniform(0.0, 2.0 * math.pi)
+                    rim_p = bh_pos + Vec3(math.cos(ang) * 7.2, math.sin(ang) * 7.2, self.rng.uniform(-1.5, 1.5))
+                    self.particles.emit_burst(rim_p, (0.75, 0.30, 1.0, 0.9), count=1, speed=2.2, start_scale=0.65, end_scale=0.1, upward_bias=0.0)
+                light_sources.append((bh_pos, (0.72, 0.30, 1.0, 1.0), 3.8 * close_k))
+
+            elif g == GestureType.ARCANE_ZENITH:
+                # game_web ZENITH: Colossal Sun plummets into towering solar light pillar & shockwave!
+                sun, sig, pillar, wave_r = sp.sub_nodes
+                if p < 0.44:
+                    ft = (p / 0.44) ** 2.4
+                    sky_start = sp.target_pos + Vec3(0.0, -4.0, 28.0)
+                    cur_s = sky_start + (sp.target_pos + Vec3(0.0, 0.0, 2.4) - sky_start) * ft
+                    sun.setPos(cur_s)
+                    sig.setShaderInput("u_alpha", 1.0)
+                    if self.rng.random() < 0.9:
+                        self.particles.emit_burst(cur_s, (1.0, 0.82, 0.28, 0.95), count=3, speed=6.5, start_scale=1.6 * ps, end_scale=0.25)
+                    light_sources.append((cur_s, (1.0, 0.82, 0.32, 1.0), 4.6 * ps))
+                else:
+                    if not sun.isHidden():
+                        sun.hide()
+                        pillar.show()
+                        wave_r.show()
+                        self.particles.emit_burst(sp.target_pos + Vec3(0, 0, 2.5), (1.0, 0.85, 0.35, 1.0), count=int(48 * min(1.8, ps)), speed=22.0 * ps, start_scale=2.4 * ps, end_scale=6.2 * ps, upward_bias=9.0)
+                    et = (p - 0.44) / 0.56
+                    fade = max(0.0, 1.0 - et)
+                    pillar.setPos(sp.target_pos)
+                    pillar.setScale(1.0 + et * 2.2, 1.0 + et * 2.2, 1.0 + et * 0.5)
+                    pillar.setShaderInput("u_alpha", float(0.88 * fade))
+                    wave_r.setPos(sp.target_pos + Vec3(0.0, 0.0, 0.65))
+                    wave_r.setScale((2.5 + et * 24.0) * min(1.6, ps))
+                    wave_r.setShaderInput("u_alpha", float(0.94 * fade))
+                    sig.setShaderInput("u_alpha", float(fade))
+                    light_sources.append((sp.target_pos + Vec3(0, 0, 6.0), (1.0, 0.84, 0.36, 1.0), 4.8 * fade))
+
+            elif g == GestureType.FORCE_PUSH:
+                # game_web FORCE PUSH: Triple staggered rings blasting down the aim vector!
+                fwd = sp.target_pos - sp.start_pos
+                if fwd.length() < 0.1:
+                    fwd = Vec3(0.0, 1.0, 0.0)
+                fwd.normalize()
+                yaw = math.degrees(math.atan2(-fwd.x, fwd.y))
+                for r_i in range(3):
+                    ring_p = sp.sub_nodes[r_i]
+                    rp = max(0.0, min(1.0, (p - r_i * 0.10) / 0.80))
+                    rpos = sp.start_pos + fwd * (1.8 + rp * 24.0 * ps)
+                    ring_p.setPos(rpos)
+                    ring_p.setHpr(yaw, 90.0, 0.0)
+                    ring_p.setScale((1.2 + rp * 8.5) * ps)
+                    ring_p.setShaderInput("u_alpha", float(max(0.0, (1.0 - rp) * 0.90)))
+                sp.sub_nodes[3].setShaderInput("u_alpha", float(1.0 - p))
+
+            elif g == GestureType.ARCANE_METEOR:
+                # game_web METEOR: Flaming 3D boulder falls from sky onto warning sigil!
+                rock_h, warn_sig, ring_m, _glow_m = sp.sub_nodes
+                if p < 0.56:
+                    ft = (p / 0.56) ** 2.0
+                    sky_m = sp.target_pos + Vec3(-14.0, 16.0, 56.0)
+                    cur_m = sky_m + (sp.target_pos + Vec3(0.0, 0.0, 1.2) - sky_m) * ft
+                    rock_h.setPos(cur_m)
+                    rock_h.setHpr((time_sec * 210.0) % 360.0, (time_sec * 165.0) % 360.0, 0.0)
+                    if self.rng.random() < 0.9:
+                        self.particles.emit_burst(cur_m, (1.0, 0.55, 0.12, 0.95), count=3, speed=4.8, start_scale=1.6 * ps, end_scale=0.25)
+                    light_sources.append((cur_m, (1.0, 0.55, 0.16, 1.0), 3.6 * ps))
+                else:
+                    if not rock_h.isHidden():
+                        rock_h.hide()
+                        ring_m.show()
+                        self.particles.emit_burst(sp.target_pos + Vec3(0, 0, 1.2), (1.0, 0.58, 0.16, 1.0), count=int(36 * ps), speed=19.0 * ps, start_scale=2.0 * ps, end_scale=5.2 * ps)
+                    et = (p - 0.56) / 0.44
+                    fade = max(0.0, 1.0 - et)
+                    ring_m.setPos(sp.target_pos + Vec3(0.0, 0.0, 0.55))
+                    ring_m.setScale((2.2 + et * 18.5) * ps)
+                    ring_m.setShaderInput("u_alpha", float(0.92 * fade))
+                    warn_sig.setShaderInput("u_alpha", float(fade))
+                    light_sources.append((sp.target_pos + Vec3(0, 0, 3.5), (1.0, 0.58, 0.18, 1.0), 4.0 * fade))
 
             if sp.elapsed >= sp.duration:
                 sp.root_np.removeNode()

@@ -16,6 +16,7 @@ from panda3d.core import (
     Point2,
     Point3,
     Texture,
+    TextureStage,
     TransparencyAttrib,
     Vec3,
     WindowProperties,
@@ -210,6 +211,15 @@ class Panda3DMageDuelApp:
         self.hud_card = self.base.render2d.attachNewNode(cm.generate())
         self.hud_card.setTexture(self.hud_tex)
         self.hud_card.setTransparency(TransparencyAttrib.MAlpha)
+        # Panda3D stores 8-bit RGBA textures as BGRA. When Pygame already uses that layout,
+        # upload its pixels directly and flip the card's texture coordinates instead of copying.
+        self._hud_direct_upload = (
+            self.hud_surface.get_masks() == (0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
+            and self.hud_surface.get_pitch() == self.width * 4
+        )
+        if self._hud_direct_upload:
+            self.hud_card.setTexScale(TextureStage.getDefault(), 1.0, -1.0)
+            self.hud_card.setTexOffset(TextureStage.getDefault(), 0.0, 1.0)
 
     def _bind_inputs(self) -> None:
         for key_str in PANDA_KEY_TO_GESTURE:
@@ -2097,9 +2107,13 @@ class Panda3DMageDuelApp:
                 time_sec=self.time_sec,
             )
 
-        # Upload RGBA buffer flipped vertically to match OpenGL UV coordinates
-        raw_rgba = pygame.image.tobytes(surf, "RGBA", True)
-        self.hud_tex.setRamImageAs(raw_rgba, "RGBA")
+        self._upload_hud_texture()
+
+    def _upload_hud_texture(self) -> None:
+        if self._hud_direct_upload:
+            self.hud_tex.setRamImage(self.hud_surface.get_buffer())
+        else:
+            self.hud_tex.setRamImage(pygame.image.tobytes(self.hud_surface, "BGRA", True))
 
     def _frame_task(self, task) -> int:
         dt = ClockObject.getGlobalClock().getDt()

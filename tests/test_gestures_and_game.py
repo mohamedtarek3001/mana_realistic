@@ -805,8 +805,52 @@ class TestDetectorAndGameEngine(unittest.TestCase):
             app._trigger_valley_reactions(cr.x, cr.y, 4.0, 50.0)
             self.assertFalse(cr.alive, "Volatile Arcane Crystal should detonate in an Arcane Nova")
             app.base.graphicsEngine.renderFrame()
+
+            self._check_hud_upload_and_repeated_slashes(app)
         finally:
             app.destroy()
+
+    def _check_hud_upload_and_repeated_slashes(self, app) -> None:
+        import random
+
+        import pygame
+        from panda3d.core import TextureStage
+
+        from spellcaster.destruction import SlicableProp3D
+
+        # The fast HUD upload must render exactly the same pixels as the original RGBA upload.
+        app.reset_game()
+        width, height = app.width, app.height
+        rng = random.Random(3)
+        app.hud_surface.fill((0, 0, 0, 0))
+        for _ in range(200):
+            color = tuple(rng.randrange(256) for _ in range(4))
+            rect = (rng.randrange(width), rng.randrange(height), rng.randrange(1, 120), rng.randrange(1, 90))
+            pygame.draw.rect(app.hud_surface, color, rect)
+
+        def screenshot() -> bytes:
+            app.base.graphicsEngine.renderFrame()
+            app.base.graphicsEngine.renderFrame()
+            return bytes(app.base.win.getScreenshot().getRamImage())
+
+        app._upload_hud_texture()
+        optimized = screenshot()
+        stage = TextureStage.getDefault()
+        scale, offset = app.hud_card.getTexScale(stage), app.hud_card.getTexOffset(stage)
+        app.hud_card.clearTexTransform(stage)
+        app.hud_tex.setRamImageAs(pygame.image.tobytes(app.hud_surface, "RGBA", True), "RGBA")
+        original = screenshot()
+        app.hud_card.setTexScale(stage, scale)
+        app.hud_card.setTexOffset(stage, offset)
+        self.assertEqual(optimized, original)
+
+        # Later slashes must cut stumps after earlier falling halves have been cleaned up.
+        shrine = SPELLS_BY_GESTURE[GestureType.DUAL_PALM]
+        for _ in range(3):
+            app._cast_spell_3d(shrine, override_title=shrine.spell_name)
+            for body in [b for b in app.city.bodies if isinstance(b.owner, SlicableProp3D)]:
+                app.city._destroy_body(body)
+        self.assertGreater(sum(sp.gen > 1 for sp in app.city.slicables), 0)
 
 
 if __name__ == "__main__":

@@ -88,7 +88,7 @@ class RigidBody3D:
     pending_vel: Optional[Vec3] = None
 
 
-@dataclass
+@dataclass(eq=False)
 class SlicableProp3D:
     """Real 3D mesh (tree, monument, crate, barrel, rock) that can be sliced along any 3D plane!"""
 

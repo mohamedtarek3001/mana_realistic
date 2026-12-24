@@ -143,6 +143,24 @@ async function main(): Promise<void> {
   creatures.onEvent = (ev) => hud.banner(ev.banner, ev.colour);
   creatures.onPlayerLaunch = (vel, feather) => player.launch(vel, feather);
   creatures.onCrystalNova = (at) => spells.arcaneNova(at);
+  // Movement feedback: dust, whooshes, and a light camera punch.
+  player.onDash = (at, dir) => {
+    fx.dust(at.clone().addScaledVector(dir, -0.4), 1.1, 14);
+    fx.sparks(at.clone().setY(at.y + 0.9), new THREE.Color(1.4, 1.6, 2.6), 10, 5, 0.22, 2);
+    fx.punch(0.35, 0.6, 0, 0.06);
+    sfx.whoosh(0.28, 1300, 320, 0.45);
+  };
+  player.onJump = (at, airJump) => {
+    if (!airJump) { fx.dust(at, 0.6, 5); return; }
+    fx.ring(at, new THREE.Vector3(0, 1, 0), new THREE.Color(1.6, 1.9, 3.2), 0.3, 1.8, 0.35, 0.12);
+    fx.sparks(at, new THREE.Color(1.4, 1.7, 3), 12, 3.5, 0.2, 1);
+    sfx.whoosh(0.22, 500, 1400, 0.3);
+  };
+  player.onLand = (at, impact) => {
+    if (impact < 0.25) return;
+    fx.dust(at, 0.7 + impact * 0.9, Math.round(4 + impact * 12));
+    if (impact > 0.75) fx.shake(Math.min(0.5, (impact - 0.6) * 0.5));
+  };
 
   // ---- Interplanetary Black Hole Warp (3 distinct worlds!) -----------------
   const PLANET_ORDER: PlanetId[] = ['meadow', 'mars', 'aether'];

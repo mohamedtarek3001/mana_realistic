@@ -58,6 +58,8 @@ Two-hand seals (hand tracking, movement hand not pinching):
 
 WASD to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
 
+Movement has momentum (speed builds into a sprint, brakes firmly, turns around fast) and the wizard leans into turns. Space again in mid-air for a magic double jump; tap Space for a short hop or hold it for full height. Jumps still count just after running off a ledge and when pressed just before landing. Left Alt (or double-tap W/A/S/D) dashes, once more in mid-air, with a 0.75 s cooldown. Hard landings kick up dust and dip the camera.
+
 Tracking follows only your right hand, so the other one can hold a mic. If your camera mirrors its own feed and it follows the wrong hand, press J to swap (remembered in the browser).
 
 ## Layout

@@ -32,9 +32,12 @@ export class Input {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-      if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
+      if (['Space', 'Tab', 'AltLeft', 'AltRight'].includes(e.code)) e.preventDefault();
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (e.code === 'AltLeft' || e.code === 'AltRight') e.preventDefault();
+    });
     addEventListener('blur', () => { this.keys.clear(); this.cancelCut(); });
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;

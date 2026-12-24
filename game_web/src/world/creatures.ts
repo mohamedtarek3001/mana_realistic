@@ -16,6 +16,9 @@ export interface CreatureEvent {
 
 export type CreatureAimKind = 'boss' | 'crystal' | 'creature' | null;
 
+/** The Ancient Stone Guardian mini-boss is disabled for now; flip to bring it back. */
+export const GUARDIAN_ENABLED = false;
+
 interface Toadstool {
   root: THREE.Group;
   cap: THREE.Group;
@@ -177,6 +180,14 @@ export class ValleyCreatures {
     this.spawnCrystals(rand);
     this.guardian = this.createGuardian(15, -10);
     this.group.add(this.guardian.root);
+    this.retireGuardianIfDisabled();
+  }
+
+  /** The Stone Guardian mini-boss is switched off for now: kept built but hidden and inert. */
+  private retireGuardianIfDisabled(): void {
+    if (GUARDIAN_ENABLED) return;
+    this.guardian.state = 'dead';
+    this.guardian.root.visible = false;
   }
 
   /** Swap active planet life forms & Guardian/toadstool theme cleanly (zero reload!). */
@@ -763,6 +774,7 @@ export class ValleyCreatures {
     g.eyeMat.emissive.setHex(0x3eb8ff);
     g.eyeMat.emissiveIntensity = 1.4;
     g.coreMat.emissive.setHex(0x48c6ff);
+    this.retireGuardianIfDisabled();
   }
 
   /** React hilariously to ANY cast spell! */

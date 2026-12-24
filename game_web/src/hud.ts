@@ -135,6 +135,11 @@ export class Hud {
     if (this.crosshair.dataset.target !== kind) this.crosshair.dataset.target = kind;
   }
 
+  /** Remove the Guardian HP bar entirely while the mini-boss is switched off. */
+  setBossEnabled(enabled: boolean): void {
+    this.bossBar.style.display = enabled ? '' : 'none';
+  }
+
   /** Show and animate the Ancient Stone Guardian HP bar while awakened. */
   setBoss(awake: boolean, hp: number): void {
     this.bossBar.classList.toggle('on', awake && hp > 0);

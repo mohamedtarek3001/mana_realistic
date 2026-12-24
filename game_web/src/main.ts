@@ -10,7 +10,7 @@ import { loadNature, natureTime } from './world/nature.ts';
 import { NATURE_MODELS, scatterNature } from './world/scatter.ts';
 import { createStream } from './world/water.ts';
 import { ValleyLife } from './world/life.ts';
-import { ValleyCreatures } from './world/creatures.ts';
+import { GUARDIAN_ENABLED, ValleyCreatures } from './world/creatures.ts';
 import { buildMonuments } from './world/monuments.ts';
 import { createPost } from './fx/post.ts';
 import { Effects, randomInSphere } from './fx/effects.ts';
@@ -23,7 +23,7 @@ import { Spells } from './spells.ts';
 import { Hud } from './hud.ts';
 import { Sfx } from './audio.ts';
 import { HandTracker, type HandFrame } from './hand/tracker.ts';
-import { GestureRecognizer, type GestureEvent, type SpellKind } from './hand/gestures.ts';
+import { GestureRecognizer, type GestureEvent, type GestureState, type SpellKind } from './hand/gestures.ts';
 import { CamOverlay } from './hand/overlay.ts';
 import { HandSteer } from './hand/steer.ts';
 import { MagicHand } from './magic-hand.ts';
@@ -128,6 +128,7 @@ async function main(): Promise<void> {
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
   spells.onSlash = (ax, az, bx, bz, w, d) => ground.addSlash(ax, az, bx, bz, w, d);
   const hud = new Hud();
+  hud.setBossEnabled(GUARDIAN_ENABLED);
   chunks.onBreak = (pieces) => hud.addBreak(pieces, now);
   chunks.onCollapse = (at, extent) => fx.shakeAt(at, camera.position, Math.min(0.65, extent * 0.085), 55);
   creatures.onEvent = (ev) => hud.banner(ev.banner, ev.colour);
@@ -197,13 +198,36 @@ async function main(): Promise<void> {
   const steer = new HandSteer();
   const pendingGestures: GestureEvent[] = [];
   let handFrame: HandFrame | null = null;
+  // The movement hand casts too (everything except the pinch-drawn Cleave, since its pinch steers).
+  const offGestures = new GestureRecognizer(false);
+  let lastSteerGrabMs = -1e9;
+  const syncCameraShape = (r: GestureRecognizer): void => {
+    if (!tracker.video.videoWidth) return;
+    r.aspect = tracker.video.videoWidth / tracker.video.videoHeight;
+    r.frameHeight = tracker.video.videoHeight;
+  };
   tracker.onFrame((f) => {
     handFrame = f;
     if (!f) { gestures.reset(); return; }
-    if (tracker.video.videoWidth) gestures.aspect = tracker.video.videoWidth / tracker.video.videoHeight;
+    syncCameraShape(gestures);
     const ev = gestures.update(f);
     if (ev) pendingGestures.push(ev);
   });
+  tracker.onOtherFrame((f) => {
+    // Hold off while steering and briefly after letting go, so reaching for the stick never casts.
+    if (!f || steer.mode === 'grab' || f.t - lastSteerGrabMs < 450) { offGestures.reset(); return; }
+    syncCameraShape(offGestures);
+    const ev = offGestures.update(f);
+    if (ev) pendingGestures.push(ev);
+  });
+  /** Which hand's gesture state drives the HUD: the one currently priming or charging a spell. */
+  const activeHand = (): { state: GestureState; frame: HandFrame | null } => {
+    const main = gestures.state, off = offGestures.state;
+    const busy = (s: GestureState): boolean => !!s.readySpell || s.zenithCharge > 0.02 || s.blackHoleCharge > 0.04;
+    if (tracker.other && busy(off) && !(handFrame && busy(main))) return { state: off, frame: tracker.other };
+    if (!handFrame && tracker.other) return { state: off, frame: tracker.other };
+    return { state: main, frame: handFrame };
+  };
 
   // Warm the shaders so the first spell, and the first break of each material, does not hitch.
   renderer.compile(scene, camera);
@@ -480,6 +504,7 @@ async function main(): Promise<void> {
     tracker.poll();
     if (playing && handMode) steer.update(tracker.other, tMs, dt);
     else if (steer.mode !== 'idle' || steer.forward || steer.yawRate) steer.reset();
+    if (steer.mode === 'grab') lastSteerGrabMs = tMs;
     player.handMove.strafe = steer.strafe;
     player.handMove.forward = steer.forward;
     player.handLook.yaw = steer.yawRate;
@@ -505,7 +530,7 @@ async function main(): Promise<void> {
         syncSoundHint();
         hud.banner(sfx.muted ? 'Sound Muted' : 'Sound On', sfx.muted ? '#ff9f87' : '#8fd8ff');
       }
-      if (input.wasPressed('KeyJ')) { tracker.swapHand(); pendingGestures.length = 0; showHand(); hud.banner(`${tracker.castingHand} hand`); }
+      if (input.wasPressed('KeyJ')) { tracker.swapHand(); pendingGestures.length = 0; offGestures.reset(); showHand(); hud.banner(`${tracker.castingHand} hand`); }
       if (input.wasPressed('KeyH')) {
         camSize = CAM_SIZES[(CAM_SIZES.indexOf(camSize) + 1) % CAM_SIZES.length]!;
         try { localStorage.setItem('wizard.camSize', camSize); } catch { /* ignore */ }
@@ -583,7 +608,7 @@ async function main(): Promise<void> {
 
     // Interactive Zenith solar charge (from Peace hand gesture OR holding 5/F/- key).
     const keyZenithCharge = keyZenithHeld && keyZenithHold > 0.14 ? Math.min(1, (keyZenithHold - 0.14) / 1.3) : 0;
-    const zenithCharge = playing ? Math.max(gestures.state.zenithCharge, keyZenithCharge) : 0;
+    const zenithCharge = playing ? Math.max(gestures.state.zenithCharge, offGestures.state.zenithCharge, keyZenithCharge) : 0;
     player.setZenithCharge(zenithCharge);
     fx.setSolarGlow(zenithCharge);
 
@@ -782,9 +807,9 @@ async function main(): Promise<void> {
     field.uCenter.value.set(camera.position.x, camera.position.z);
     field.uPlayer.value.copy(player.feet());
 
-    const st = gestures.state;
+    const { state: st, frame: castFrame } = activeHand();
     const charge = Math.max(zenithCharge, Math.min(1, st.speed / 8 + Math.max(0, st.growth) / 3));
-    const readySpell: SpellKind | null = zenithCharge > 0.02 ? 'zenith' : drawingCut ? 'cleave' : (handMode && handFrame ? st.readySpell : null);
+    const readySpell: SpellKind | null = zenithCharge > 0.02 ? 'zenith' : drawingCut ? 'cleave' : (handMode && castFrame ? st.readySpell : null);
     player.setStaffSpell(readySpell);
     fpStaff.update(
       dt,
@@ -799,7 +824,7 @@ async function main(): Promise<void> {
       drawingCut,
       zenithCharge,
     );
-    magicHand.update(handFrame, st.pose, charge, player.firstPerson && handMode, camera, dt);
+    magicHand.update(castFrame, st.pose, charge, player.firstPerson && handMode, camera, dt);
     if (readySpell && (magicHand.visible() || player.view.value > 0.5) && Math.random() < dt * (24 + charge * 40)) {
       const emitAt = magicHand.visible()
         ? (readySpell === 'fireball' || readySpell === 'bolt' ? magicHand.tipWorld(8) : magicHand.palmWorld())
@@ -827,13 +852,13 @@ async function main(): Promise<void> {
             ? 'Black Hole Open · Force Push (🖐 / E) or Walk In to Warp!'
             : portalDist < 19 && portalCooldown <= 0
               ? 'Ancient Dimensional Stargate · Step Inside to Shift Worlds!'
-              : handMode && handFrame && st.readySpell
+              : handMode && castFrame && st.readySpell
                 ? CUE_LABEL[st.readySpell]
                 : null;
-    const ringCharge = zenithCharge > 0.02 ? zenithCharge : st.blackHoleCharge > 0.04 ? st.blackHoleCharge : drawingCut ? 1 : (handMode && handFrame ? st.primeProgress : 0);
+    const ringCharge = zenithCharge > 0.02 ? zenithCharge : st.blackHoleCharge > 0.04 ? st.blackHoleCharge :     drawingCut ? 1 : (handMode && castFrame ? st.primeProgress : 0);
     hud.setPoseFeedback(readySpell, ringCharge, cue);
     overlay.otherHand = tracker.otherHandVisible;
-    if (handMode && showCam) overlay.draw(handFrame, st, tMs, tracker.other, steer.mode, steer.anchor, steer.knob);
+        if (handMode && showCam) overlay.draw(handFrame, gestures.state, tMs, tracker.other, steer.mode, steer.anchor, steer.knob, offGestures.state);
     hud.update(now);
 
     fx.glow.setViewportHeight(renderer.domElement.height);

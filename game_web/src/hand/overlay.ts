@@ -1,6 +1,7 @@
 import type { HandFrame } from './tracker.ts';
 import type { GestureState, Pose } from './gestures.ts';
 import type { SteerMode } from './steer.ts';
+import { HAND_POSE_LABEL, poseFamily } from './poses.ts';
 
 const BONES: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -32,6 +33,22 @@ const POSE_LABEL: Record<Pose, string> = {
   other: 'Hand tracked',
 };
 
+const POSE_ACTION: Partial<Record<Pose, string>> = {
+  open: 'Push forward',
+  fist: 'Slam Meteor',
+  point: 'Flick Fireball',
+  peace: 'Charge Zenith',
+  horns: 'Flick Lightning',
+  thumb: 'Black Hole',
+};
+
+/** Detailed pose name (from the ported classifier) plus what it does right now. */
+function poseText(s: GestureState): string {
+  if (s.pose === 'pinch' || s.handPose === 'unknown' || poseFamily(s.handPose) !== s.pose) return POSE_LABEL[s.pose];
+  const action = POSE_ACTION[s.pose];
+  return action ? `${HAND_POSE_LABEL[s.handPose]} · ${action}` : HAND_POSE_LABEL[s.handPose];
+}
+
 /** The webcam inset: mirrored video, the tracked skeleton and the palm's trail. */
 export class CamOverlay {
   /** The tracker sees only the hand it ignores. */
@@ -45,7 +62,7 @@ export class CamOverlay {
     this.ctx = canvas.getContext('2d')!;
   }
 
-  draw(frame: HandFrame | null, state: GestureState, now: number, other: HandFrame | null = null, steer: SteerMode = 'idle', steerAnchor: { x: number; y: number } | null = null, steerKnob?: { x: number; y: number }): void {
+  draw(frame: HandFrame | null, state: GestureState, now: number, other: HandFrame | null = null, steer: SteerMode = 'idle', steerAnchor: { x: number; y: number } | null = null, steerKnob?: { x: number; y: number }, otherState: GestureState | null = null): void {
     const c = this.canvas, g = this.ctx;
     const dpr = Math.min(2, devicePixelRatio);
     const w = c.clientWidth * dpr, h = c.clientHeight * dpr;
@@ -69,7 +86,7 @@ export class CamOverlay {
     const ox = (w - vw * k) / 2, oy = (h - vh * k) / 2;
     const map = (p: { x: number; y: number }): [number, number] => [ox + p.x * vw * k, oy + p.y * vh * k];
 
-    // Subtle spatial lock divider so the player clearly sees MOVE | CAST zones (never flips!).
+    // Divider showing where a newly seen hand starts out: both hands cast, only the MOVE side's pinch steers.
     g.save();
     g.strokeStyle = 'rgba(255, 255, 255, 0.22)';
     g.lineWidth = 1 * dpr;
@@ -81,9 +98,12 @@ export class CamOverlay {
     g.setLineDash([]);
     g.font = `600 ${8.5 * dpr}px system-ui, -apple-system, sans-serif`;
     g.textBaseline = 'bottom';
-    const leftRole = this.hand === 'right' ? 'MOVE' : 'CAST';
-    const rightRole = this.hand === 'right' ? 'CAST' : 'MOVE';
-    g.fillStyle = leftRole === 'MOVE' ? 'rgba(157, 255, 176, 0.72)' : 'rgba(143, 216, 255, 0.78)';
+    const leftRole = this.hand === 'right' ? 'MOVE + CAST' : 'CAST';
+    const rightRole = this.hand === 'right' ? 'CAST' : 'MOVE + CAST';
+    g.fillStyle = leftRole !== 'CAST' ? 'rgba(157, 255, 176, 0.72)' : 'rgba(143, 216, 255, 0.78)';
+    g.textAlign = 'left';
+    g.fillText(leftRole, 8 * dpr, h - 6 * dpr);
+    g.fillStyle = rightRole === 'CAST' ? 'rgba(143, 216, 255, 0.78)' : 'rgba(157, 255, 176, 0.72)';
     g.textAlign = 'left';
     g.fillText(leftRole, 8 * dpr, h - 6 * dpr);
     g.fillStyle = rightRole === 'CAST' ? 'rgba(143, 216, 255, 0.78)' : 'rgba(157, 255, 176, 0.72)';
@@ -110,8 +130,9 @@ export class CamOverlay {
       g.globalAlpha = 1;
     }
     if (other) {
-      // The movement hand, quieter than the casting hand.
-      const steerColour = steer === 'grab' ? '#9dffb0' : 'rgba(220, 230, 255, 0.55)';
+      // The movement hand: green while steering, its pose colour while priming a spell, quiet otherwise.
+      const otherCasting = steer !== 'grab' && !!otherState?.readySpell;
+      const steerColour = steer === 'grab' ? '#9dffb0' : otherCasting ? POSE_COLOUR[otherState!.pose] : 'rgba(220, 230, 255, 0.55)';
       const pts = other.image.map(map);
       g.strokeStyle = steerColour;
       g.lineWidth = 1.6 * dpr;
@@ -161,9 +182,12 @@ export class CamOverlay {
       }
     }
     g.restore();
-    const cast = frame ? `${POSE_LABEL[state.pose]}${state.armed ? '' : ' · cast'}` : this.otherHand ? `Show your ${this.hand} hand · J swaps` : 'No hand';
-    const text = steer === 'grab' ? `${cast} · steering` : cast;
+    const otherText = other && otherState && steer !== 'grab' && (otherState.pose !== 'other' || otherState.handPose !== 'unknown') ? poseText(otherState) : null;
+    const cast = frame
+      ? `${poseText(state)}${state.armed ? '' : ' · cast'}`
+      : otherText ?? (other ? 'Pinch to move · or cast a pose' : this.otherHand ? `Show your ${this.hand} hand · J swaps` : 'No hand');
+    const text = steer === 'grab' ? `${cast} · steering` : frame && otherText ? `${cast} | ${otherText}` : cast;
     if (this.label.textContent !== text) this.label.textContent = text;
-    this.label.style.color = frame ? colour : '';
+    this.label.style.color = frame ? colour : otherText ? POSE_COLOUR[otherState!.pose] : '';
   }
 }

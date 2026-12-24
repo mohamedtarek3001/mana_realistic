@@ -1,4 +1,5 @@
 import type { HandFrame } from './tracker.ts';
+import { classifyHandPose, poseFamily, PoseSmoother, toPixels, type HandPose } from './poses.ts';
 
 /**
  * Turns hand landmarks into spells.
@@ -33,6 +34,8 @@ export interface GestureEvent {
 export interface GestureState {
   pose: Pose;
   heldPose: Pose;
+  /** Detailed pose from the ported Python classifier, majority-smoothed over recent frames. */
+  handPose: HandPose;
   /** Which spell the player's current hand pose is priming (for HUD & staff feedback). */
   readySpell: SpellKind | null;
   /** 0..1 deliberate stance priming / charge progress (fills reticle ring before casting!). */
@@ -176,10 +179,29 @@ function spellForPose(pose: Pose, drawing: boolean): SpellKind | null {
   return null;
 }
 
+/**
+ * Combine the 3D pinch check, the ported 2D classifier and the 3D web classifier.
+ * The 2D classifier is the more reliable of the two for ordinary poses; the 3D one
+ * still wins when fingers point at the camera (foreshortened, they look curled in 2D).
+ */
+export function readPose(world: P3[], pixels: { x: number; y: number }[]): { pose: Pose; detail: HandPose } {
+  const web = classifyPose(world);
+  const detail = classifyHandPose(pixels).pose;
+  if (web === 'pinch') return { pose: 'pinch', detail };
+  if (detail === 'unknown') return { pose: web, detail };
+  const family = poseFamily(detail);
+  if (family === 'fist' && web !== 'fist' && web !== 'other') return { pose: web, detail: 'unknown' };
+  // Thumbs-up charges a Black Hole on a short hold, so a fist with the thumb merely resting out
+  // must not trigger it: also require the 3D check to see the thumb raised.
+  if (family === 'thumb' && web === 'fist') return { pose: 'fist', detail: 'fist' };
+  return { pose: family, detail };
+}
+
 export class GestureRecognizer {
   state: GestureState = {
     pose: 'other',
     heldPose: 'other',
+    handPose: 'unknown',
     readySpell: null,
     primeProgress: 0,
     zenithCharge: 0,
@@ -199,10 +221,20 @@ export class GestureRecognizer {
   private primedPose: Pose = 'other';
   private primeMs = 0;
   private zenithGrace = 0;
+  private smoother = new PoseSmoother(5);
   /** Image aspect (width / height) so x and y distances compare fairly. */
   aspect = 4 / 3;
+  /** Camera frame height in pixels, so the ported classifier's pixel-based limits apply unchanged. */
+  frameHeight = 480;
+
+  /** `allowCleave` false makes a pinch do nothing here (the movement hand pinches to steer). */
+  constructor(private allowCleave = true) {}
 
   reset(): void {
+    this.smoother.reset();
+    this.state.handPose = 'unknown';
+    this.state.pose = 'other';
+    this.state.heldPose = 'other';
     this.history = [];
     this.state.armed = true;
     this.state.speed = 0;
@@ -228,7 +260,9 @@ export class GestureRecognizer {
     for (const i of idx) { px += im[i]!.x; py += im[i]!.y; }
     px /= idx.length; py /= idx.length;
     const s = Math.hypot((im[0]!.x - im[9]!.x) * this.aspect, im[0]!.y - im[9]!.y);
-    const pose = classifyPose(f.world);
+    const read = readPose(f.world, toPixels(im, this.frameHeight * this.aspect, this.frameHeight));
+    const pose = read.pose;
+    this.state.handPose = this.smoother.update(read.detail).pose;
     const frameDt = this.lastT > 0 ? Math.min(0.15, Math.max(0, (f.t - this.lastT) / 1000)) : 0;
     this.lastT = f.t;
 
@@ -272,6 +306,14 @@ export class GestureRecognizer {
     // ---- 1. Deliberate Pinch-drawn Cleave (hold pinch >= PINCH_HOLD_MS, drag >= DRAW_MIN, release!) ----
     const pinched = this.pinch.update(f.world);
     const pp = pinchPoint(im);
+    if (pinched && !this.allowCleave) {
+      st.readySpell = null;
+      st.primeProgress = 0;
+      st.zenithCharge = 0;
+      st.blackHoleCharge = 0;
+      this.primeMs = 0;
+      return null;
+    }
     if (pinched && st.zenithCharge < 0.1 && st.blackHoleCharge < 0.1) {
       if (this.pinchStartT < 0) this.pinchStartT = f.t;
       const heldMs = f.t - this.pinchStartT;

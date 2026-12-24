@@ -2,7 +2,8 @@ import { FilesetResolver, HandLandmarker, type NormalizedLandmark, type Landmark
 
 /**
  * Webcam hand tracking with MediaPipe's Hand Landmarker (21 landmarks per hand).
- * Runs on the GPU delegate in VIDEO mode and follows only the right hand. Landmarks are mirrored so
+ * Runs on the GPU delegate in VIDEO mode and tracks two hands: the casting hand (`latest`) and the
+ * movement hand (`other`), which can also cast. Landmarks are mirrored so
  * they match what the player sees (a selfie view).
  */
 
@@ -14,6 +15,8 @@ const CONTINUITY_DIST = 0.28;
 const DROPOUT_MS = 180;
 /** Minimum interval between MediaPipe detectForVideo calls (~30 Hz keeps a loaded Mac silky smooth). */
 const INFER_INTERVAL_MS = 32;
+/** Forget a hand after this long without fresh detections, even if the video stalls. */
+const STALE_MS = 450;
 
 /**
  * One Euro filter over 3D landmarks: strong smoothing when the hand is still
@@ -78,6 +81,7 @@ export class HandTracker {
   private lastInfer = -1e9;
   private opening: Promise<void> | null = null;
   private listeners: ((f: HandFrame | null) => void)[] = [];
+  private otherListeners: ((f: HandFrame | null) => void)[] = [];
   /**
    * MediaPipe's handedness label for the hand we follow. It labels hands as if
    * the image were a mirrored selfie; we feed the raw (unmirrored) camera, so
@@ -131,10 +135,30 @@ export class HandTracker {
     this.other = null;
     this.otherSeen = -1e9;
     for (const l of this.listeners) l(null);
+    for (const l of this.otherListeners) l(null);
     try { localStorage.setItem('wizard.followLabel', this.followLabel); } catch { /* ignore */ }
   }
 
   onFrame(fn: (f: HandFrame | null) => void): void { this.listeners.push(fn); }
+
+  /** Frames of the movement hand (null when it is lost), so it can cast too. */
+  onOtherFrame(fn: (f: HandFrame | null) => void): void { this.otherListeners.push(fn); }
+
+  /**
+   * Drop hands that have not been seen for a while even when no new video frames arrive
+   * (camera unplugged or frozen), so a stale hand can never keep steering or charging a spell.
+   */
+  private expireStale(now: number): void {
+    if (this.latest && now - this.lastSeen > STALE_MS) {
+      this.latest = null;
+      for (const l of this.listeners) l(null);
+    }
+    if (this.other && now - this.otherSeen > STALE_MS) {
+      this.other = null;
+      for (const l of this.otherListeners) l(null);
+    }
+    if (now - Math.max(this.lastSeen, this.otherSeen) > STALE_MS) this.otherHandVisible = false;
+  }
 
   /** Overlapping calls (e.g. a second click while the model loads) share one attempt. */
   start(): Promise<void> {
@@ -143,9 +167,10 @@ export class HandTracker {
   }
 
   private async open(): Promise<void> {
-    // 320x240 @ 30fps gives MediaPipe full landmark accuracy while slashing main-thread video/GPU cost by ~70%!
+    // 640x480 gives the landmark model a sharper hand crop (finger joints read far more reliably,
+    // especially at arm's length) at the cost of a slightly larger texture upload per inference.
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user', frameRate: { ideal: 30 } },
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user', frameRate: { ideal: 30 } },
       audio: false,
     });
     try {
@@ -156,9 +181,9 @@ export class HandTracker {
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
         runningMode: 'VIDEO' as const,
         numHands: 2,
-        minHandDetectionConfidence: 0.48,
-        minHandPresenceConfidence: 0.35,
-        minTrackingConfidence: 0.32, // low thresholds keep hold of a hand through motion blur
+        minHandDetectionConfidence: 0.55, // fewer phantom hands from faces & clutter
+        minHandPresenceConfidence: 0.42,
+        minTrackingConfidence: 0.38, // moderate so a hand survives motion blur once found
       });
       try {
         this.landmarker = await HandLandmarker.createFromOptions(fileset, options('GPU'));
@@ -182,17 +207,31 @@ export class HandTracker {
   }
 
   /**
-   * Assign detected hands strictly by SPATIAL screen-half anchoring (mirrored selfie coords:
-   * x < 0.5 = left side of preview, x >= 0.5 = right side of preview).
-   * MediaPipe's Left/Right classifier flickers whenever a hand tilts or curls — ignoring it
-   * guarantees your left hand and right hand NEVER randomly swap steering & casting roles!
+   * Assign detected hands to the casting and movement roles by position, never by MediaPipe's
+   * Left/Right label (it flickers whenever a hand tilts or curls). Both roles can cast; only the
+   * movement hand's pinch steers instead of drawing a Cleave.
    */
   assignHands(palms: { x: number; y: number }[], now: number): { pick: number; otherIdx: number } {
     if (palms.length === 0) return { pick: -1, otherIdx: -1 };
     const castRight = this.castingHand === 'right';
     if (palms.length >= 2) {
-      // Two hands visible: rightmost hand is ALWAYS right role, leftmost is ALWAYS left role.
-      const rightIdx = palms[0]!.x >= palms[1]!.x ? 0 : 1;
+      // Two hands visible: keep each hand in the role it had by following positions, so crossing
+      // hands (or a casting swipe over the middle) never swaps casting and steering.
+      const palmOf = (f: HandFrame): { x: number; y: number } => ({ x: (f.image[0]!.x + f.image[9]!.x) * 0.5, y: (f.image[0]!.y + f.image[9]!.y) * 0.5 });
+      const d = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
+      const castPrev = this.latest && now - this.lastSeen < CONTINUITY_MS ? palmOf(this.latest) : null;
+      const otherPrev = this.other && now - this.otherSeen < CONTINUITY_MS ? palmOf(this.other) : null;
+      const a = palms[0]!, b = palms[1]!;
+      if (castPrev && otherPrev) {
+        return d(a, castPrev) + d(b, otherPrev) <= d(b, castPrev) + d(a, otherPrev) ? { pick: 0, otherIdx: 1 } : { pick: 1, otherIdx: 0 };
+      }
+      const ref = castPrev ?? otherPrev;
+      if (ref) {
+        const near = d(a, ref) <= d(b, ref) ? 0 : 1;
+        if (Math.min(d(a, ref), d(b, ref)) < CONTINUITY_DIST) return castPrev ? { pick: near, otherIdx: 1 - near } : { pick: 1 - near, otherIdx: near };
+      }
+      // No recent history: the hand on the casting side casts.
+      const rightIdx = a.x >= b.x ? 0 : 1;
       const leftIdx = rightIdx === 0 ? 1 : 0;
       return castRight ? { pick: rightIdx, otherIdx: leftIdx } : { pick: leftIdx, otherIdx: rightIdx };
     }
@@ -219,9 +258,11 @@ export class HandTracker {
 
   /** Call once per animation frame. */
   poll(): void {
-    if (!this.running || !this.landmarker || this.video.readyState < 2) return;
-    if (this.video.currentTime === this.lastVideoTime) return;
+    if (!this.running || !this.landmarker) return;
     const now = performance.now();
+    this.expireStale(now);
+    if (this.video.readyState < 2) return;
+    if (this.video.currentTime === this.lastVideoTime) return;
     if (now - this.lastInfer < INFER_INTERVAL_MS) return;
     this.lastInfer = now;
     this.lastVideoTime = this.video.currentTime;
@@ -238,8 +279,10 @@ export class HandTracker {
       if (!this.other || now - this.otherSeen > DROPOUT_MS) { this.otherFilter.reset(); this.otherWorldFilter.reset(); }
       this.other = { t: now, image: this.otherFilter.apply(oImg, now), world: this.otherWorldFilter.apply(oWld, now) };
       this.otherSeen = now;
-    } else if (now - this.otherSeen > DROPOUT_MS) {
+      for (const l of this.otherListeners) l(this.other);
+    } else if (this.other && now - this.otherSeen > DROPOUT_MS) {
       this.other = null;
+      for (const l of this.otherListeners) l(null);
     }
     const img = (pick >= 0 ? res.landmarks[pick] : undefined) as NormalizedLandmark[] | undefined;
     const wld = (pick >= 0 ? res.worldLandmarks[pick] : undefined) as Landmark[] | undefined;

@@ -23,6 +23,38 @@ Open http://localhost:8793, pick **Play with hand tracking**, and allow the came
 | Meteor | Make a fist and slam it down: digs a crater, throws everything around | 4 / Q |
 | Zenith | Hold a Peace sign ✌ to levitate & summon a blazing sun over a golden sigil, release to hurl | 5 / F / - (hold & release) |
 | Lightning | Horns sign 🤘 (index & pinky) and flick: branching chain lightning bolt | 6 / G / middle click |
+| Black Hole | Hold a thumbs-up 👍: opens a singularity; Force Push it or walk in to warp planets | 7 / B |
+
+### Cursed techniques (Jujutsu Kaisen)
+
+Holding a pose **still** casts its technique; moving the same pose still casts the spell above (hold a point for Red, flick it for a Fireball). Techniques marked *charge* keep charging after they start (the reticle ring fills through three tiers): change the pose, flick, or lower the hand to unleash. Hold Shift with the key for full output.
+
+| Technique | Gesture (hold still) | Key |
+| --- | --- | --- |
+| Reversal: Red (charge) | Point ☝: a crimson star that blasts everything away | Z |
+| Lapse: Blue (charge) | L-sign (index + thumb out): drags everything into a crushing point | X |
+| Hollow Purple (charge) | Horns 🤘, spider, or an OK sign 👌: erases a path through the valley | C |
+| Infinity | Open palm 🖐: a barrier that stops anything flying at you in mid-air | I |
+| Black Flash (charge) | Fist ✊: a black-and-crimson space distortion where the blow lands | K |
+| Six Eyes (charge) | Three fingers up: the world slows and everything nearby is lifted | L |
+| Reverse Cursed Technique | Shaka 🤙: restores the valley (like R) | U |
+| Dismantle | Vulcan split 🖖: three slashes that cut what they pass | Y |
+| Cleave (Hachi) | Middle + ring up: carves whatever is under the crosshair apart | N |
+| Domain: Unlimited Void | Crossed index & middle 🤞 | O |
+
+Two-hand seals (hand tracking, movement hand not pinching):
+
+| Seal | Both hands | Key |
+| --- | --- | --- |
+| 200% Hollow Purple (charge) | Point + L-sign, point + three fingers, or L-sign + open palm | 8 |
+| Domain: Malevolent Shrine | Horns + horns (or spider) | 9 |
+| Piercing Blood | Open palms pressed together | P |
+| Black Flash Barrage | Fist + fist | = |
+| Divine Flame: Fuga (charge) | Thumbs-up + thumbs-up, or L-sign + L-sign | 0 |
+| Unlimited Hollow Nuke (charge) | Spider + spider | [ |
+| Black Hole Rift | Shaka + shaka, or pinky + pinky | ] |
+| Domain: Unlimited Void | Peace + peace (or crossed fingers on either hand) | O |
+| Zenith | Three fingers + three fingers | 5 |
 
 WASD to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
 
@@ -31,7 +63,8 @@ Tracking follows only your right hand, so the other one can hold a mic. If your 
 ## Layout
 
 - `src/hand/`: webcam tracking (`tracker.ts`), gesture rules (`gestures.ts`), the webcam inset, and a synthetic hand for testing (`window.__wizard.gesture('cleave')`).
-- `src/spells.ts`: the four spells.
+- `src/spells.ts`: the web spells.
+- `src/techniques.ts`: the cursed techniques' names, keys, pose bindings and two-hand seals; `src/jjk.ts`: their effects.
 - `src/slice.ts`: exact plane cutting. Triangles crossing the plane are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
 - `src/chunks.ts`: everything breakable after it first breaks. Buildings are one mesh each, fixed until cut; a cut leaves the grounded stump standing and slides the loose part off; explosions carve a box out and shatter it; big pieces crumble when they land hard, then sink away. Every piece can be cut again.
 - `src/destructibles.ts`: the props (barrels, crates, fences) and where they stand; their pieces become chunks.

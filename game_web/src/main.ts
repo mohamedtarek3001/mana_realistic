@@ -19,11 +19,12 @@ import { Chunks } from './chunks.ts';
 import { coolCuts } from './slice.ts';
 import { Player } from './player.ts';
 import { Input } from './input.ts';
-import { Spells } from './spells.ts';
+import { SPELL_INFO, Spells } from './spells.ts';
 import { Hud } from './hud.ts';
 import { Sfx } from './audio.ts';
 import { HandTracker, type HandFrame } from './hand/tracker.ts';
-import { GestureRecognizer, type GestureEvent, type GestureState, type SpellKind } from './hand/gestures.ts';
+import { GestureRecognizer, type GestureEvent, type GestureState, type SpellKind, type TechniqueKind, type WebSpell } from './hand/gestures.ts';
+import { FusionTracker, isTechnique, TECHNIQUE_KINDS, TECHNIQUES, tierLabel } from './techniques.ts';
 import { CamOverlay } from './hand/overlay.ts';
 import { HandSteer } from './hand/steer.ts';
 import { MagicHand } from './magic-hand.ts';
@@ -32,6 +33,14 @@ import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+/** Which web spell the valley's animals react to each technique as (null: no reaction). */
+const REACT_AS: Record<TechniqueKind, WebSpell | null> = {
+  red: 'fireball', blue: 'blackhole', purple: 'meteor', purple200: 'zenith', infinity: null, black_flash: 'meteor',
+  barrage: 'meteor', six_eyes: null, rct: null, dismantle: 'cleave', sukuna_cleave: 'cleave', void: null,
+  shrine: 'zenith', piercing_blood: 'bolt', fuga: 'zenith', nuke: 'zenith', rift: 'blackhole',
+};
+const SPELL_NAME = (k: SpellKind): string => SPELL_INFO[k].name;
 
 async function main(): Promise<void> {
   installUiSprings();
@@ -200,6 +209,8 @@ async function main(): Promise<void> {
   let handFrame: HandFrame | null = null;
   // The movement hand casts too (everything except the pinch-drawn Cleave, since its pinch steers).
   const offGestures = new GestureRecognizer(false);
+  /** Two-hand seals (both hands' poses together cast the fusion techniques). */
+  const fusion = new FusionTracker();
   let lastSteerGrabMs = -1e9;
   const syncCameraShape = (r: GestureRecognizer): void => {
     if (!tracker.video.videoWidth) return;
@@ -208,14 +219,24 @@ async function main(): Promise<void> {
   };
   tracker.onFrame((f) => {
     handFrame = f;
-    if (!f) { gestures.reset(); return; }
+    if (!f) {
+      const ev = gestures.release();
+      if (ev) pendingGestures.push(ev);
+      gestures.reset();
+      return;
+    }
     syncCameraShape(gestures);
     const ev = gestures.update(f);
     if (ev) pendingGestures.push(ev);
   });
   tracker.onOtherFrame((f) => {
     // Hold off while steering and briefly after letting go, so reaching for the stick never casts.
-    if (!f || steer.mode === 'grab' || f.t - lastSteerGrabMs < 450) { offGestures.reset(); return; }
+    if (!f || steer.mode === 'grab' || f.t - lastSteerGrabMs < 450) {
+      const ev = f ? null : offGestures.release();
+      if (ev) pendingGestures.push(ev);
+      offGestures.reset();
+      return;
+    }
     syncCameraShape(offGestures);
     const ev = offGestures.update(f);
     if (ev) pendingGestures.push(ev);
@@ -223,7 +244,7 @@ async function main(): Promise<void> {
   /** Which hand's gesture state drives the HUD: the one currently priming or charging a spell. */
   const activeHand = (): { state: GestureState; frame: HandFrame | null } => {
     const main = gestures.state, off = offGestures.state;
-    const busy = (s: GestureState): boolean => !!s.readySpell || s.zenithCharge > 0.02 || s.blackHoleCharge > 0.04;
+    const busy = (s: GestureState): boolean => !!s.readySpell || s.zenithCharge > 0.02 || s.blackHoleCharge > 0.04 || s.techCharging || s.techProgress > 0.3;
     if (tracker.other && busy(off) && !(handFrame && busy(main))) return { state: off, frame: tracker.other };
     if (!handFrame && tracker.other) return { state: off, frame: tracker.other };
     return { state: main, frame: handFrame };
@@ -381,7 +402,7 @@ async function main(): Promise<void> {
     return { plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, camera.position), ray, along };
   };
 
-  const cast = (spell: SpellKind, screenDir: { x: number; y: number }, power: number, at: { x: number; y: number } = { x: 0, y: 0 }): void => {
+  const cast = (spell: SpellKind, screenDir: { x: number; y: number }, power: number, at: { x: number; y: number } = { x: 0, y: 0 }, label?: string): void => {
     if (!hud.ready(spell, now)) return;
     const aim = camera.getWorldDirection(new THREE.Vector3());
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
@@ -394,13 +415,15 @@ async function main(): Promise<void> {
     player.cast(spell);
     fpStaff.triggerCast(spell, screenDir);
     spells.cast({ spell, origin, aim, target, camRight: right, camUp: up, screenDir, power, eye: camera.position.clone(), cut: cutThrough(at, screenDir) });
-    creatures.onSpell(spell, origin, target, 10, player.position);
-    hud.cast(spell, now);
+    const reactAs = isTechnique(spell) ? REACT_AS[spell] : spell;
+    if (reactAs) creatures.onSpell(reactAs, origin, target, 10, player.position);
+    hud.cast(spell, now, label);
   };
 
   // Test hooks for headless checks and tuning.
   (window as unknown as Record<string, unknown>)['__wizard'] = {
-    cast: (k: SpellKind) => cast(k, { x: 1, y: 0.2 }, 0.5),
+    cast: (k: SpellKind, power = 0.5) => cast(k, { x: 1, y: 0.2 }, power),
+    fusion,
     gesture: (k: SpellKind) => playGesture(k, (f) => tracker.inject(f)),
     toggleView: () => player.toggleView(),
     setMood: (m: SkyMood) => { lighting.setMood(m); syncMoodPills(m); },
@@ -449,7 +472,7 @@ async function main(): Promise<void> {
   const sunWorldTmp = new THREE.Vector3();
   const petalCol = new THREE.Color(1.6, 1.15, 1.35);
   const dewCol = new THREE.Color(1.85, 2.35, 2.85);
-  const CHARGE_COL: Record<SpellKind, THREE.Color> = {
+  const CHARGE_COL = {
     cleave: new THREE.Color(0.7, 2.2, 4.0),
     fireball: new THREE.Color(4.2, 1.7, 0.35),
     push: new THREE.Color(1.9, 1.1, 3.8),
@@ -457,7 +480,8 @@ async function main(): Promise<void> {
     zenith: new THREE.Color(5.0, 3.4, 0.6),
     bolt: new THREE.Color(1.1, 2.8, 5.5),
     blackhole: new THREE.Color(2.8, 1.0, 5.2),
-  };
+    ...Object.fromEntries(TECHNIQUE_KINDS.map((k) => [k, new THREE.Color(...TECHNIQUES[k].glow)])),
+  } as Record<SpellKind, THREE.Color>;
   // Adaptive resolution: if frames run long for a second, render fewer pixels; recover when there is headroom.
   let dpr = MAX_DPR, slowFor = 0, fastFor = 0;
   // Test hook: hold the render resolution fixed so a performance harness compares like with like.
@@ -482,15 +506,22 @@ async function main(): Promise<void> {
       post.resize(innerWidth, innerHeight);
     }
   };
-  const CUE_LABEL: Record<SpellKind, string> = {
+  const CUE_LABEL = {
     cleave: 'Pinch · Drag Wide to Slice',
-    fireball: 'Point · Ready · Flick Fireball',
-    push: 'Open Palm · Ready · Push Forward',
-    meteor: 'Fist · Ready · Slam Down',
+    fireball: 'Point · Flick Fireball · Hold still for Red',
+    push: 'Open Palm · Push Forward · Hold still for Infinity',
+    meteor: 'Fist · Slam Down · Hold still for Black Flash',
     zenith: 'Peace · Charging Zenith',
-    bolt: 'Horns · Ready · Flick Lightning',
+    bolt: 'Horns · Flick Lightning · Hold still for Hollow Purple',
     blackhole: 'Thumbs Up · Opening Black Hole',
+    ...Object.fromEntries(TECHNIQUE_KINDS.map((k) => [k, `${TECHNIQUES[k].name} · Keep Holding`])),
+  } as Record<SpellKind, string>;
+  /** Re-raises everything broken (the R key and Reverse Cursed Technique). */
+  const restoreValley = (): void => {
+    ground.reset(); props.resetAll(); spells.cancelCarves(); chunks.rebuild(); creatures.reset(); windmillShattered = false;
   };
+  spells.onRestore = restoreValley;
+  spells.playerPos = () => player.position;
   const frame = (): void => {
     const tMs = performance.now();
     const raw = Math.max(0, (tMs - lastFrameMs) / 1000);
@@ -520,7 +551,7 @@ async function main(): Promise<void> {
         hud.banner(label, col);
       }
       if (input.wasPressed('KeyR')) {
-        ground.reset(); props.resetAll(); spells.cancelCarves(); chunks.rebuild(); creatures.reset(); windmillShattered = false;
+        restoreValley();
         sfx.chime(1.25);
         fx.punch(0.22, 0.35, 0.12, 0.08, 0xb8eeff);
         hud.banner('Valley Restored', '#8fd8ff');
@@ -545,6 +576,13 @@ async function main(): Promise<void> {
         ['KeyE', 'push'], ['KeyQ', 'meteor'], ['KeyG', 'bolt'], ['KeyB', 'blackhole'],
       ];
       for (const [code, k] of keyed) if (input.wasPressed(code)) cast(k, { x: Math.random() < 0.5 ? 1 : -1, y: (Math.random() - 0.5) * 0.8 }, 0.55);
+      // Cursed techniques; hold Shift for full output.
+      const full = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight');
+      for (const k of TECHNIQUE_KINDS) {
+        if (!input.wasPressed(TECHNIQUES[k].keyCode)) continue;
+        const power = full ? 1 : 0.55;
+        cast(k, { x: Math.random() < 0.5 ? 1 : -1, y: (Math.random() - 0.5) * 0.6 }, power, { x: 0, y: 0 }, tierLabel(k, full ? 1 : 0.3));
+      }
 
       // Hold 5 / F / Minus to levitate & charge Zenith, release to hurl (or quick-tap for auto buildup).
       const zenithKeyDown = input.keys.has('Digit5') || input.keys.has('KeyF') || input.keys.has('Minus');
@@ -585,7 +623,22 @@ async function main(): Promise<void> {
         // A drawn cut: the plane goes exactly through both ends of the line on screen.
         const a = handToNdc(g.at), b = handToNdc(g.to);
         cast(g.spell, { x: (b.x - a.x) * camera.aspect, y: -(b.y - a.y) }, g.power, a);
-      } else cast(g.spell, { x: g.dir.x / gestures.aspect * camera.aspect, y: g.dir.y }, g.power, handToNdc(g.at));
+      } else cast(g.spell, { x: g.dir.x / gestures.aspect * camera.aspect, y: g.dir.y }, g.power, handToNdc(g.at), g.label);
+    }
+
+    // Two-hand seals: both hands' detailed poses together (a pinching movement hand is the joystick, never a seal).
+    {
+      const offFree = !!tracker.other && steer.mode !== 'grab' && tMs - lastSteerGrabMs > 450;
+      const both = playing && handMode && !!handFrame && offFree;
+      const pts = (f: HandFrame | null): { x: number; y: number }[] | null => f ? f.image.map((q) => ({ x: q.x * gestures.aspect, y: q.y })) : null;
+      const moving = Math.max(gestures.state.speed, offGestures.state.speed) > 2.6;
+      const seal = fusion.update(tMs, dt, both ? gestures.state.handPose : null, both ? offGestures.state.handPose : null, pts(handFrame), pts(tracker.other), moving);
+      gestures.fusionPending = offGestures.fusionPending = fusion.pending;
+      if (seal) {
+        gestures.cancelHolds();
+        offGestures.cancelHolds();
+        cast(seal.spell, { x: 0, y: -1 }, seal.power, { x: 0, y: 0 }, seal.label);
+      }
     }
 
     // The cut being drawn (hand pinch OR mouse hold-drag) engages precision Cleave time-slow!
@@ -808,8 +861,11 @@ async function main(): Promise<void> {
     field.uPlayer.value.copy(player.feet());
 
     const { state: st, frame: castFrame } = activeHand();
-    const charge = Math.max(zenithCharge, Math.min(1, st.speed / 8 + Math.max(0, st.growth) / 3));
-    const readySpell: SpellKind | null = zenithCharge > 0.02 ? 'zenith' : drawingCut ? 'cleave' : (handMode && castFrame ? st.readySpell : null);
+    // A held pose shows its technique once the hold is well under way; a forming seal outranks both.
+    const sealing = handMode && playing && fusion.spell !== null && (fusion.charging || fusion.progress > 0.12) ? fusion.spell : null;
+    const techShown = handMode && castFrame && st.techSpell && (st.techCharging || st.techProgress > 0.3) ? st.techSpell : null;
+    const charge = Math.max(zenithCharge, Math.min(1, st.speed / 8 + Math.max(0, st.growth) / 3), techShown ? st.techProgress : 0);
+    const readySpell: SpellKind | null = zenithCharge > 0.02 ? 'zenith' : drawingCut ? 'cleave' : sealing ?? techShown ?? (handMode && castFrame ? st.readySpell : null);
     player.setStaffSpell(readySpell);
     fpStaff.update(
       dt,
@@ -842,20 +898,35 @@ async function main(): Promise<void> {
       const tip = magicHand.tipWorld(8);
       fx.glow.spawn({ pos: tip, vel: randomInSphere(new THREE.Vector3(), 0.4), life: 0.3, size: 0.04, sizeEnd: 0, colour: sparkle, drag: 2 });
     }
+    const sealCue = sealing
+      ? fusion.charging
+        ? `${tierLabel(sealing, fusion.charge) ?? SPELL_NAME(sealing)} · Release to Unleash`
+        : `${SPELL_NAME(sealing)} · Hold Both Hands`
+      : null;
+    const techCue = techShown
+      ? st.techCharging
+        ? `${tierLabel(techShown, st.techCharge) ?? SPELL_NAME(techShown)} · Release or Flick to Unleash`
+        : CUE_LABEL[techShown]
+      : null;
     const cue = zenithCharge > 0.02
       ? 'Zenith · Release to Hurl Sun'
       : st.blackHoleCharge > 0.04
         ? 'Black Hole · Keep Holding 👍'
         : drawingCut
           ? 'Cleave · Drag Wide & Release'
-          : spells.blackHolePos()
+          : sealCue ?? techCue ?? (spells.blackHolePos()
             ? 'Black Hole Open · Force Push (🖐 / E) or Walk In to Warp!'
             : portalDist < 19 && portalCooldown <= 0
               ? 'Ancient Dimensional Stargate · Step Inside to Shift Worlds!'
               : handMode && castFrame && st.readySpell
                 ? CUE_LABEL[st.readySpell]
-                : null;
-    const ringCharge = zenithCharge > 0.02 ? zenithCharge : st.blackHoleCharge > 0.04 ? st.blackHoleCharge :     drawingCut ? 1 : (handMode && castFrame ? st.primeProgress : 0);
+                : null);
+    const ringCharge = zenithCharge > 0.02 ? zenithCharge
+      : st.blackHoleCharge > 0.04 ? st.blackHoleCharge
+        : drawingCut ? 1
+          : sealing ? (fusion.charging ? fusion.charge : fusion.progress)
+            : techShown ? (st.techCharging ? st.techCharge : st.techProgress)
+              : (handMode && castFrame ? st.primeProgress : 0);
     hud.setPoseFeedback(readySpell, ringCharge, cue);
     overlay.otherHand = tracker.otherHandVisible;
         if (handMode && showCam) overlay.draw(handFrame, gestures.state, tMs, tracker.other, steer.mode, steer.anchor, steer.knob, offGestures.state);

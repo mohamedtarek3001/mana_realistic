@@ -1,5 +1,6 @@
 import type { HandFrame } from './tracker.ts';
 import { classifyHandPose, poseFamily, PoseSmoother, toPixels, type HandPose } from './poses.ts';
+import { POSE_TECHNIQUE, STAR_PINCH_HOLD_MS, tierLabel, type HoldSpec } from '../techniques.ts';
 
 /**
  * Turns hand landmarks into spells.
@@ -14,10 +15,16 @@ import { classifyHandPose, poseFamily, PoseSmoother, toPixels, type HandPose } f
  *   fist slammed downward          -> Meteor
  *   peace sign (V) held & released -> Zenith (levitate & hurl a blazing sun!)
  *   horns sign (index+pinky) flick -> Lightning (branching chain bolt!)
+ *
+ * Holding a pose still instead casts its cursed technique (see techniques.ts).
  */
 
 export type Pose = 'open' | 'fist' | 'point' | 'pinch' | 'peace' | 'horns' | 'thumb' | 'other';
-export type SpellKind = 'cleave' | 'fireball' | 'push' | 'meteor' | 'zenith' | 'bolt' | 'blackhole';
+export type WebSpell = 'cleave' | 'fireball' | 'push' | 'meteor' | 'zenith' | 'bolt' | 'blackhole';
+export type TechniqueKind =
+  | 'red' | 'blue' | 'purple' | 'infinity' | 'black_flash' | 'six_eyes' | 'rct' | 'dismantle' | 'sukuna_cleave' | 'void'
+  | 'purple200' | 'shrine' | 'piercing_blood' | 'barrage' | 'fuga' | 'nuke' | 'rift';
+export type SpellKind = WebSpell | TechniqueKind;
 
 export interface GestureEvent {
   spell: SpellKind;
@@ -29,6 +36,8 @@ export interface GestureEvent {
   at: { x: number; y: number };
   /** For a drawn cut: the end of the line (the start is `at`). */
   to?: { x: number; y: number };
+  /** Charge tier name, shown instead of the spell name. */
+  label?: string;
 }
 
 export interface GestureState {
@@ -44,6 +53,12 @@ export interface GestureState {
   zenithCharge: number;
   /** 0..1 charge while holding Thumbs-Up for Black Hole. */
   blackHoleCharge: number;
+  /** The technique the held pose is building toward, and how far (0..1) the still hold is. */
+  techSpell: SpellKind | null;
+  techProgress: number;
+  /** A chargeable technique past its hold: 0..1 charge, unleashed on release or a flick. */
+  techCharging: boolean;
+  techCharge: number;
   /** Palm lengths per second. */
   speed: number;
   /** Relative palm growth per second (toward the camera is positive). */
@@ -206,6 +221,10 @@ export class GestureRecognizer {
     primeProgress: 0,
     zenithCharge: 0,
     blackHoleCharge: 0,
+    techSpell: null,
+    techProgress: 0,
+    techCharging: false,
+    techCharge: 0,
     speed: 0,
     growth: 0,
     palm: { x: 0.5, y: 0.5 },
@@ -218,17 +237,57 @@ export class GestureRecognizer {
   private settleUntil = 0;
   private lastT = -1;
   private pinchStartT = -1;
+  /** Where a pinch began; an OK-sign pinch only starts drawing once it moves from here. */
+  private pinchAnchor: { x: number; y: number } | null = null;
+  /** This pinch already cast Hollow Purple: ignore it until it opens. */
+  private pinchSpent = false;
   private primedPose: Pose = 'other';
   private primeMs = 0;
   private zenithGrace = 0;
+  private techPose: HandPose = 'unknown';
+  private techHoldMs = 0;
+  private techGrace = 0;
   private smoother = new PoseSmoother(5);
   /** Image aspect (width / height) so x and y distances compare fairly. */
   aspect = 4 / 3;
   /** Camera frame height in pixels, so the ported classifier's pixel-based limits apply unchanged. */
   frameHeight = 480;
+  /** A two-hand seal is forming: hold-to-cast techniques and charges wait for it. */
+  fusionPending = false;
 
-  /** `allowCleave` false makes a pinch do nothing here (the movement hand pinches to steer). */
+  /**
+   * `allowCleave` false makes a pinch do nothing here (the movement hand pinches to steer), and
+   * also stops resting poses (open palm, fist) casting by being held.
+   */
   constructor(private allowCleave = true) {}
+
+  /** Drop any hold or charge in progress (a two-hand seal took over). */
+  cancelHolds(): void {
+    const st = this.state;
+    st.zenithCharge = 0;
+    st.blackHoleCharge = 0;
+    st.techSpell = null;
+    st.techProgress = 0;
+    st.techCharging = false;
+    st.techCharge = 0;
+    st.draw = null;
+    st.readySpell = null;
+    st.primeProgress = 0;
+    this.zenithGrace = 0;
+    this.techHoldMs = 0;
+    this.primeMs = 0;
+    if (this.pinchStartT >= 0) this.pinchSpent = true;
+    this.pinchStartT = -1;
+    this.pinchAnchor = null;
+  }
+
+  /** The hand left view: a charging technique is unleashed rather than silently lost. */
+  release(): GestureEvent | null {
+    const st = this.state;
+    const spec = POSE_TECHNIQUE[this.techPose];
+    if (!st.techCharging || !spec) return null;
+    return this.fireTechnique(this.lastT, spec.spell, 0.3 + 0.7 * st.techCharge, { x: 0, y: -1 }, st.palm, tierLabel(spec.spell, st.techCharge));
+  }
 
   reset(): void {
     this.smoother.reset();
@@ -244,10 +303,19 @@ export class GestureRecognizer {
     this.state.primeProgress = 0;
     this.state.zenithCharge = 0;
     this.state.blackHoleCharge = 0;
+    this.state.techSpell = null;
+    this.state.techProgress = 0;
+    this.state.techCharging = false;
+    this.state.techCharge = 0;
     this.zenithGrace = 0;
     this.pinchStartT = -1;
+    this.pinchAnchor = null;
+    this.pinchSpent = false;
     this.primedPose = 'other';
     this.primeMs = 0;
+    this.techPose = 'unknown';
+    this.techHoldMs = 0;
+    this.techGrace = 0;
     this.settleUntil = 0;
     this.lastT = -1;
     this.pinch.reset();
@@ -311,21 +379,51 @@ export class GestureRecognizer {
       st.primeProgress = 0;
       st.zenithCharge = 0;
       st.blackHoleCharge = 0;
+      st.techSpell = null;
+      st.techProgress = 0;
+      st.techCharging = false;
+      st.techCharge = 0;
+      this.techHoldMs = 0;
       this.primeMs = 0;
       return null;
     }
-    if (pinched && st.zenithCharge < 0.1 && st.blackHoleCharge < 0.1) {
-      if (this.pinchStartT < 0) this.pinchStartT = f.t;
+    if (!pinched) this.pinchSpent = false;
+    if (pinched && this.pinchSpent) {
+      st.readySpell = null;
+      st.primeProgress = 0;
+      return null;
+    }
+    if (pinched && st.zenithCharge < 0.1 && st.blackHoleCharge < 0.1 && !st.techCharging) {
+      if (this.pinchStartT < 0) { this.pinchStartT = f.t; this.pinchAnchor = pp; }
       const heldMs = f.t - this.pinchStartT;
+      const anchor = this.pinchAnchor ?? pp;
       st.readySpell = 'cleave';
       st.primeProgress = Math.min(1, heldMs / PINCH_HOLD_MS);
+      // An OK sign (pinch with the other three fingers up) held still is Hollow Purple; it only
+      // becomes a Cleave once it drags away from where it started.
+      if (st.handPose === 'star_pinch' && !st.draw && Math.hypot((pp.x - anchor.x) * this.aspect, pp.y - anchor.y) < DRAW_MIN * 0.35) {
+        if (this.fusionPending) return null;
+        const k = heldMs / STAR_PINCH_HOLD_MS;
+        st.techSpell = k > 0.3 ? 'purple' : null;
+        st.techProgress = k > 0.3 ? Math.min(1, k) : 0;
+        if (k >= 1 && f.t > this.cooldownUntil) {
+          this.pinchSpent = true;
+          this.pinchStartT = -1;
+          this.pinchAnchor = null;
+          return this.fireTechnique(f.t, 'purple', 0.7, { x: 0, y: -1 }, anchor);
+        }
+        return null;
+      }
+      st.techSpell = null;
+      st.techProgress = 0;
       if (heldMs >= PINCH_HOLD_MS) {
-        if (!st.draw) st.draw = { from: pp, to: pp };
+        if (!st.draw) st.draw = { from: st.handPose === 'star_pinch' ? anchor : pp, to: pp };
         else st.draw.to = pp;
       }
       return null;
     }
     this.pinchStartT = -1;
+    this.pinchAnchor = null;
     if (st.draw) {
       const { from, to } = st.draw;
       st.draw = null;
@@ -345,7 +443,7 @@ export class GestureRecognizer {
 
     // ---- 2. Peace Sign -> Zenith Solar Ultimate (hold steadily to charge, release to hurl!) ----
     const isPeace = pose === 'peace' || (st.zenithCharge > 0.08 && st.heldPose === 'peace' && this.zenithGrace > 0);
-    if (pose === 'peace' && f.t > this.cooldownUntil) {
+    if (pose === 'peace' && f.t > this.cooldownUntil && !this.fusionPending && !st.techCharging) {
       this.zenithGrace = 0.16;
       st.zenithCharge = Math.min(1, st.zenithCharge + frameDt / ZENITH_CHARGE_SEC);
       st.readySpell = 'zenith';
@@ -381,7 +479,7 @@ export class GestureRecognizer {
     }
 
     // ---- 3. Thumbs-Up Hold -> Black Hole Interplanetary Rift (hold steadily 0.62s — rock-solid!) ----
-    if (pose === 'thumb' && f.t > this.cooldownUntil) {
+    if (pose === 'thumb' && f.t > this.cooldownUntil && !this.fusionPending && !st.techCharging) {
       st.blackHoleCharge = Math.min(1, st.blackHoleCharge + frameDt / BLACKHOLE_HOLD_SEC);
       st.readySpell = 'blackhole';
       st.primeProgress = st.blackHoleCharge;
@@ -398,6 +496,11 @@ export class GestureRecognizer {
       st.blackHoleCharge = Math.max(0, st.blackHoleCharge - frameDt * 3);
     }
 
+    // ---- 4. Hold a pose still -> its cursed technique (moving the same pose casts the web spell) ----
+    const dir = { x: vx / (speed || 1), y: vy / (speed || 1) };
+    const tech = this.holdTechnique(f.t, frameDt, speed, growth, dir, { x: px, y: py });
+    if (tech !== undefined) return tech;
+
     const primed = this.primeMs >= PRIME_MS;
     st.readySpell = this.primeMs >= PRIME_MS * 0.35 ? spellForPose(st.heldPose, false) : null;
     st.primeProgress = st.readySpell ? Math.min(1, this.primeMs / PRIME_MS) : 0;
@@ -405,10 +508,11 @@ export class GestureRecognizer {
     // Thumb and index close together: a pinch is starting or ending, never fire another spell by accident.
     if (pinchRatio(f.world) < PINCH_OFF) return null;
 
-    const dir = { x: vx / (speed || 1), y: vy / (speed || 1) };
     const fire = (spell: SpellKind, over: number): GestureEvent => {
       st.armed = false;
       this.primeMs = 0;
+      this.techHoldMs = 0;
+      st.techProgress = 0;
       this.cooldownUntil = f.t + THRESHOLDS.cooldownMs;
       this.settleUntil = f.t + 220;
       return { spell, dir, power: Math.min(1, Math.max(0.25, over)), at: { x: px, y: py } };
@@ -431,6 +535,75 @@ export class GestureRecognizer {
       return fire('bolt', Math.max((speed - 5.0) / 7, (growth - THRESHOLDS.pushGrowth * 0.78) / 2.8));
     }
     return null;
+  }
+
+  /**
+   * Hold-to-cast techniques. Returns undefined when nothing is held (motion spells may fire),
+   * null while holding or charging (motion spells wait), or the technique when it fires.
+   */
+  private holdTechnique(t: number, frameDt: number, speed: number, growth: number, dir: { x: number; y: number }, at: { x: number; y: number }): GestureEvent | null | undefined {
+    const st = this.state;
+    const moved = speed > THRESHOLDS.flickSpeed || growth > THRESHOLDS.pushGrowth;
+    if (st.techCharging) {
+      const spec = POSE_TECHNIQUE[this.techPose];
+      if (!spec) { st.techCharging = false; st.techCharge = 0; return undefined; }
+      // A pose blip for a frame or two keeps charging; changing the pose (or a flick) releases it.
+      if (st.handPose === this.techPose) this.techGrace = 0.2; else this.techGrace -= frameDt;
+      if (this.techGrace > 0 && !moved && st.techCharge < 1) {
+        st.techCharge = Math.min(1, st.techCharge + frameDt / (spec.chargeSec ?? 1));
+        st.readySpell = spec.spell;
+        st.primeProgress = 1;
+        return null;
+      }
+      const charge = st.techCharge;
+      return this.fireTechnique(t, spec.spell, 0.3 + 0.7 * charge, moved ? dir : { x: 0, y: -1 }, at, tierLabel(spec.spell, charge));
+    }
+    // The smoothed pose briefly reads unknown mid-hold: pause rather than restart.
+    if (st.handPose === 'unknown' && this.techHoldMs > 0 && POSE_TECHNIQUE[this.techPose]) {
+      this.techHoldMs = Math.max(0, this.techHoldMs - frameDt * 500);
+      return undefined;
+    }
+    const spec: HoldSpec | undefined = POSE_TECHNIQUE[st.handPose];
+    if (!spec || (spec.resting && !this.allowCleave) || this.fusionPending || t < this.cooldownUntil) {
+      this.techHoldMs = 0;
+      this.techPose = st.handPose;
+      st.techSpell = null;
+      st.techProgress = 0;
+      return undefined;
+    }
+    if (st.handPose !== this.techPose) { this.techPose = st.handPose; this.techHoldMs = 0; }
+    const calm = speed < THRESHOLDS.rearmSpeed && growth < 0.9;
+    this.techHoldMs = calm ? this.techHoldMs + frameDt * 1000 : Math.max(0, this.techHoldMs - frameDt * 1500);
+    st.techSpell = spec.spell;
+    st.techProgress = Math.min(1, this.techHoldMs / spec.holdMs);
+    if (this.techHoldMs < spec.holdMs) return undefined;
+    if (spec.chargeSec) {
+      st.techCharging = true;
+      st.techCharge = 0;
+      this.techGrace = 0.2;
+      st.readySpell = spec.spell;
+      st.primeProgress = 1;
+      return null;
+    }
+    return this.fireTechnique(t, spec.spell, 0.7, { x: 0, y: -1 }, at);
+  }
+
+  private fireTechnique(t: number, spell: SpellKind, power: number, dir: { x: number; y: number }, at: { x: number; y: number }, label?: string): GestureEvent {
+    const st = this.state;
+    st.techCharging = false;
+    st.techCharge = 0;
+    st.techSpell = null;
+    st.techProgress = 0;
+    st.readySpell = null;
+    st.primeProgress = 0;
+    st.armed = false;
+    this.techHoldMs = 0;
+    this.primeMs = 0;
+    this.cooldownUntil = t + 650;
+    this.settleUntil = t + 300;
+    const ev: GestureEvent = { spell, dir, power: Math.min(1, Math.max(0.25, power)), at };
+    if (label) ev.label = label;
+    return ev;
   }
 }
 

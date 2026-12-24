@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { SpellKind } from './hand/gestures.ts';
 import { clamp, damp, Spring } from './util.ts';
+import { TECHNIQUE_KINDS, TECHNIQUES } from './techniques.ts';
 
-const SPELL_GLOW: Record<SpellKind | 'idle', THREE.Color> = {
+const SPELL_GLOW = {
   idle: new THREE.Color(0.55, 0.88, 1.0),
   cleave: new THREE.Color(0.45, 0.92, 1.0),
   fireball: new THREE.Color(1.0, 0.48, 0.14),
@@ -11,7 +12,8 @@ const SPELL_GLOW: Record<SpellKind | 'idle', THREE.Color> = {
   zenith: new THREE.Color(1.0, 0.88, 0.28),
   bolt: new THREE.Color(0.58, 0.88, 1.0),
   blackhole: new THREE.Color(0.76, 0.36, 1.0),
-};
+  ...Object.fromEntries(TECHNIQUE_KINDS.map((k) => [k, new THREE.Color(TECHNIQUES[k].colour)])),
+} as Record<SpellKind | 'idle', THREE.Color>;
 
 let sharedBarkTex: THREE.Texture | null = null;
 function getBarkTexture(): THREE.Texture {

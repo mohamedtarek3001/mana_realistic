@@ -9,6 +9,8 @@ import type { SpellKind } from './hand/gestures.ts';
 import { heightAt, STREAM_HALF_WIDTH, streamInfo } from './world/terrain.ts';
 import { type Kit, piece } from './world/kit.ts';
 import { partsOf, shatterParts } from './slice.ts';
+import { Jjk } from './jjk.ts';
+import { TECHNIQUE_KINDS, TECHNIQUES } from './techniques.ts';
 
 /**
  * The four spells. Each one is a moving effect that queries the physics world
@@ -50,7 +52,7 @@ const RUBBLE_BREAK_BUDGET_MS = 6;
  */
 const CARVE_BUDGET_MS = 10;
 
-export const SPELL_INFO: Record<SpellKind, { name: string; colour: string; cooldown: number }> = {
+export const SPELL_INFO = {
   cleave: { name: 'Cleave', colour: '#8fd8ff', cooldown: 0.28 },
   fireball: { name: 'Fireball', colour: '#ff9b4d', cooldown: 0.32 },
   push: { name: 'Force Push', colour: '#c9a2ff', cooldown: 0.55 },
@@ -58,7 +60,8 @@ export const SPELL_INFO: Record<SpellKind, { name: string; colour: string; coold
   zenith: { name: 'Zenith', colour: '#ffe066', cooldown: 2.4 },
   bolt: { name: 'Lightning', colour: '#78d8ff', cooldown: 0.38 },
   blackhole: { name: 'Black Hole', colour: '#c47dff', cooldown: 1.5 },
-};
+  ...Object.fromEntries(TECHNIQUE_KINDS.map((k) => [k, { name: TECHNIQUES[k].name, colour: TECHNIQUES[k].colour, cooldown: TECHNIQUES[k].cooldown }])),
+} as Record<SpellKind, { name: string; colour: string; cooldown: number }>;
 
 const ACCRETION_FRAG = /* glsl */ `
   uniform float uTime;
@@ -285,6 +288,11 @@ export class Spells {
   onSlash: ((ax: number, az: number, bx: number, bz: number, width: number, depth: number) => void) | null = null;
   /** Fired when the player pushes Force Push through a Black Hole or walks into it -> warp to another planet! */
   onBlackHoleWarp: ((pos: THREE.Vector3, swallowed: number) => void) | null = null;
+  /** Where the player stands (set by the game; techniques like Infinity centre on it). */
+  playerPos: () => THREE.Vector3 = () => new THREE.Vector3();
+  /** Rebuilds the broken valley (Reverse Cursed Technique). */
+  onRestore: (() => void) | null = null;
+  private jjk: Jjk;
   private active: Active[] = [];
   /** Building carves waiting for a frame with budget left (see CARVE_BUDGET_MS). */
   private carves: (() => void)[] = [];
@@ -331,6 +339,22 @@ export class Spells {
     this.previewSigilMat = sig.mat;
     this.previewSigil.visible = false;
     this.scene.add(this.previewSigil);
+
+    this.jjk = new Jjk({
+      scene, physics, props, chunks, fx, sfx,
+      run: (a) => this.active.push(a),
+      playerCollider,
+      playerPos: () => this.playerPos(),
+      breakChunks: (at, radius, hole, burst, maxCarves) => this.breakChunks(at, radius, hole, burst, maxCarves),
+      explode: (at, radius, strength) => this.explode(at, radius, strength),
+      impact: (at, radius) => this.impact(at, radius),
+      crater: (x, z, r, depth) => this.onCrater?.(x, z, r, depth),
+      slash: (ax, az, bx, bz, width, depth) => this.onSlash?.(ax, az, bx, bz, width, depth),
+      base: (c) => this.cast(c),
+      slashMaterial: () => slashArcMaterial(),
+      arc: this.arc,
+      restore: () => this.onRestore?.(),
+    });
   }
 
   /** Update the live Zenith solar orb + ground magic circle while the player is charging Zenith. */
@@ -403,10 +427,11 @@ export class Spells {
    * programs; otherwise the first cast of a spell links a shader mid-frame.
    */
   warmMaterials(): THREE.Material[] {
-    return [createSolarMaterial(), slashArcMaterial(), cleftMaterial(), slashLineMaterial(), holeCoreMaterial(), holeRimMaterial(), accretionMaterial()];
+    return [createSolarMaterial(), slashArcMaterial(), cleftMaterial(), slashLineMaterial(), holeCoreMaterial(), holeRimMaterial(), accretionMaterial(), ...this.jjk.warmMaterials()];
   }
 
   cast(c: CastRequest): void {
+    if (this.jjk.cast(c)) return;
     if (c.spell === 'cleave') this.cleave(c);
     else if (c.spell === 'fireball') this.fireball(c);
     else if (c.spell === 'push') this.push(c);
@@ -437,7 +462,10 @@ export class Spells {
     const start = performance.now();
     while (this.carves.length && this.carveSpentMs + performance.now() - start < CARVE_BUDGET_MS) this.carves.shift()!();
     this.carveSpentMs += performance.now() - start;
-    this.active = this.active.filter((a) => a.update(dt));
+    // Effects started from inside another effect's update land in the fresh list and are kept too.
+    const running = this.active;
+    this.active = [];
+    this.active = running.filter((a) => a.update(dt)).concat(this.active);
   }
 
   /** Start of a frame, before any casts: this frame's casts, drain and later blasts share one carve budget. */

@@ -6,6 +6,7 @@ import { clamp, damp, Spring } from './util.ts';
 import { heightAt } from './world/terrain.ts';
 import { buildStylizedStaff } from './fp-staff.ts';
 import type { SpellKind } from './hand/gestures.ts';
+import { TECHNIQUE_KINDS, TECHNIQUES } from './techniques.ts';
 
 const SPAWN_X = 0, SPAWN_Z = 36;
 
@@ -28,7 +29,7 @@ const UPPER = /spine00[23]|neck|head|shoulder|upper_arm|forearm|hand|f_|thumb/i;
 type Loco = 'idle' | 'walk' | 'jog' | 'sprint' | 'air';
 export type CastAnim = SpellKind;
 
-const SPELL_HEX: Record<SpellKind, number> = {
+const SPELL_HEX = {
   cleave: 0x6ce0ff,
   fireball: 0xff7b2e,
   push: 0xc295ff,
@@ -36,7 +37,8 @@ const SPELL_HEX: Record<SpellKind, number> = {
   zenith: 0xffe44d,
   bolt: 0x8be4ff,
   blackhole: 0xc26eff,
-};
+  ...Object.fromEntries(TECHNIQUE_KINDS.map((k) => [k, new THREE.Color(TECHNIQUES[k].colour).getHex()])),
+} as Record<SpellKind, number>;
 
 interface LocoPair { lower: THREE.AnimationAction; upper: THREE.AnimationAction; weight: number }
 
@@ -150,6 +152,23 @@ export class Player {
       zenith: 'Spell_Simple_Shoot',
       bolt: 'Spell_Simple_Shoot',
       blackhole: 'Spell_Simple_Shoot',
+      red: 'Spell_Simple_Shoot',
+      blue: 'Spell_Simple_Shoot',
+      purple: 'Spell_Simple_Shoot',
+      purple200: 'Spell_Simple_Shoot',
+      infinity: 'Push_Loop',
+      black_flash: 'Punch_Cross',
+      barrage: 'Punch_Cross',
+      six_eyes: 'Spell_Simple_Shoot',
+      rct: 'Spell_Simple_Shoot',
+      dismantle: 'Sword_Attack',
+      sukuna_cleave: 'Sword_Attack',
+      shrine: 'Sword_Attack',
+      void: 'Spell_Simple_Shoot',
+      piercing_blood: 'Push_Loop',
+      fuga: 'Spell_Simple_Shoot',
+      nuke: 'Spell_Simple_Shoot',
+      rift: 'Spell_Simple_Shoot',
     };
     for (const [k, name] of Object.entries(castClips) as [CastAnim, string][]) {
       const [, up] = split(clip(name));

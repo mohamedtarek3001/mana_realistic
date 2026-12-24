@@ -45,7 +45,9 @@ export function syntheticFrame(t: number, pose: Pose, cx: number, cy: number, sc
   };
 }
 
-const SCRIPT: Record<SpellKind, { pose: Pose; endPose?: Pose; move: (k: number) => { x: number; y: number; s: number }; dur?: number }> = {
+type Script = { pose: Pose; endPose?: Pose; endAt?: number; move: (k: number) => { x: number; y: number; s: number }; dur?: number };
+const still = (): { x: number; y: number; s: number } => ({ x: 0.5, y: 0.5, s: 1 });
+const SCRIPT: Partial<Record<SpellKind, Script>> = {
   cleave: { pose: 'pinch', endPose: 'open', move: (k) => ({ x: 0.25 + 0.45 * k, y: 0.45 + 0.14 * k, s: 1 }), dur: 820 },
   fireball: { pose: 'point', move: (k) => ({ x: 0.5, y: 0.6 - 0.3 * k, s: 1 + 0.5 * k }), dur: 760 },
   push: { pose: 'open', move: (k) => ({ x: 0.5, y: 0.5, s: 1 + 0.9 * k }), dur: 760 },
@@ -53,11 +55,18 @@ const SCRIPT: Record<SpellKind, { pose: Pose; endPose?: Pose; move: (k: number) 
   zenith: { pose: 'peace', move: (k) => ({ x: 0.5, y: 0.55 - 0.12 * k, s: 1 }), dur: 1650 },
   bolt: { pose: 'horns', move: (k) => ({ x: 0.5, y: 0.55 - 0.28 * k, s: 1 + 0.5 * k }), dur: 760 },
   blackhole: { pose: 'thumb', move: () => ({ x: 0.5, y: 0.5, s: 1 }), dur: 900 },
+  // Held still: the pose's cursed technique (chargeable ones release by changing pose).
+  red: { pose: 'point', endPose: 'other', endAt: 1500, move: still, dur: 1750 },
+  infinity: { pose: 'open', move: still, dur: 1300 },
+  black_flash: { pose: 'fist', endPose: 'other', endAt: 1450, move: still, dur: 1700 },
+  purple: { pose: 'horns', endPose: 'other', endAt: 1500, move: still, dur: 1750 },
 };
 
-/** Plays a deliberate primed gesture into a sink over real time. */
+/** Plays a deliberate primed gesture into a sink over real time (resolves at once if it has no script). */
 export function playGesture(kind: SpellKind, sink: (f: HandFrame | null) => void): Promise<void> {
-  const { pose, endPose, move, dur = 760 } = SCRIPT[kind];
+  const script = SCRIPT[kind];
+  if (!script) return Promise.resolve();
+  const { pose, endPose, endAt = 580, move, dur = 760 } = script;
   const start = performance.now();
   return new Promise((resolve) => {
     const tick = (): void => {
@@ -66,7 +75,7 @@ export function playGesture(kind: SpellKind, sink: (f: HandFrame | null) => void
       // Hold calm pose steadily for 280ms to enter Spell Mode, then perform the motion!
       const moveSpan = endPose ? 260 : dur > 1000 ? dur - 400 : 140;
       const k = Math.min(1, Math.max(0, (e - 280) / moveSpan));
-      const curPose = endPose && e > 580 ? endPose : pose;
+      const curPose = endPose && e > endAt ? endPose : pose;
       const m = move(k);
       sink(syntheticFrame(now, curPose, m.x, m.y, m.s));
       if (e < dur) requestAnimationFrame(tick);

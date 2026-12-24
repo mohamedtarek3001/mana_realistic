@@ -1,7 +1,8 @@
-import type { SpellKind } from './hand/gestures.ts';
+import type { SpellKind, WebSpell } from './hand/gestures.ts';
 import { SPELL_INFO } from './spells.ts';
+import { TECHNIQUE_KINDS, TECHNIQUES } from './techniques.ts';
 
-const ICONS: Record<SpellKind, string> = {
+const ICONS: Record<WebSpell, string> = {
   cleave: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 25C11 13 19 7 28 5"/><path d="M9 27c6-9 12-14 19-17" opacity=".55"/></svg>',
   fireball: '<svg viewBox="0 0 32 32" fill="currentColor"><path d="M17 3c1 5 6 7 6 14a7 7 0 0 1-14 0c0-4 2-6 3-8 0 3 1 4 2 5 0-4 1-8 3-11z"/></svg>',
   push: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8 9c3 4 3 10 0 14"/><path d="M14 6c4 6 4 14 0 20"/><path d="M20 3c5 8 5 18 0 26"/></svg>',
@@ -11,7 +12,7 @@ const ICONS: Record<SpellKind, string> = {
   blackhole: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="16" cy="16" r="5" fill="#06020e" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5.5" transform="rotate(-24 16 16)"/><path d="M7 11c3-5 15-5 18 0" opacity=".65"/></svg>',
 };
 
-const ORDER: SpellKind[] = ['cleave', 'fireball', 'push', 'meteor', 'zenith', 'bolt', 'blackhole'];
+const ORDER: WebSpell[] = ['cleave', 'fireball', 'push', 'meteor', 'zenith', 'bolt', 'blackhole'];
 const RING_CIRCUMFERENCE = 2 * Math.PI * 19;
 
 export class Hud {
@@ -49,6 +50,19 @@ export class Hud {
       bar.appendChild(el);
       this.slots.set(k, { el, cool: el.querySelector('.cool')!, until: 0, total: 1 });
     });
+    // Cursed techniques: a smaller second row, one kanji medallion each (fusions ringed).
+    const techBar = document.getElementById('techbar')!;
+    techBar.innerHTML = '';
+    for (const k of TECHNIQUE_KINDS) {
+      const t = TECHNIQUES[k];
+      const el = document.createElement('div');
+      el.className = t.fusion ? 'spell tech fusion' : 'spell tech';
+      el.style.color = t.colour;
+      el.title = `${t.name} — ${t.how}`;
+      el.innerHTML = `<span class="ring"></span><span class="glyph">${t.glyph}</span><span class="key">${t.key}</span><i class="cool"></i>`;
+      techBar.appendChild(el);
+      this.slots.set(k, { el, cool: el.querySelector('.cool')!, until: 0, total: 1 });
+    }
     this.chargeFill.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
     this.chargeFill.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
   }
@@ -57,7 +71,8 @@ export class Hud {
     return now >= this.slots.get(k)!.until;
   }
 
-  cast(k: SpellKind, now: number): void {
+  /** `label` replaces the spell name in the cast banner (a charge tier, say). */
+  cast(k: SpellKind, now: number, label?: string): void {
     const s = this.slots.get(k)!;
     s.total = SPELL_INFO[k].cooldown;
     s.until = now + s.total;
@@ -65,7 +80,7 @@ export class Hud {
     void s.el.offsetWidth;
     s.el.classList.add('cast');
     setTimeout(() => s.el.classList.remove('cast'), 280);
-    this.castName.textContent = SPELL_INFO[k].name;
+    this.castName.textContent = label ?? SPELL_INFO[k].name;
     this.castName.style.setProperty('--glow', SPELL_INFO[k].colour);
     this.castName.classList.add('show');
     clearTimeout(this.nameTimer);

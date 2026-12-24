@@ -49,6 +49,21 @@ html, body {
   gap: 10px;
 }
 
+#techbar {
+  position: absolute;
+  top: 98px;
+  left: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 36px);
+  gap: 5px;
+}
+.spell.tech { width: 30px; height: 30px; border-width: 1px; }
+.spell.tech.fusion { border-style: dashed; }
+.spell.tech .glyph { font-size: 15px; font-weight: 700; line-height: 1; text-shadow: 0 0 8px currentColor; transition: transform var(--spring-dur) var(--spring); }
+.spell.tech .key { width: 13px; height: 13px; font-size: 7.5px; left: -4px; top: -4px; }
+.spell.tech.cast .glyph { transform: scale(1.25); }
+
 .spell {
   position: relative;
   width: 58px;
@@ -67,7 +82,7 @@ html, body {
 
 #planet-pill {
   position: absolute;
-  top: 102px;
+  top: 142px;
   left: 18px;
   display: inline-flex;
   align-items: center;
@@ -584,7 +599,7 @@ html, body {
   transition: grid-template-rows var(--spring-dur) var(--spring-soft), opacity 260ms ease, transform var(--spring-dur) var(--spring), visibility 0s;
 }
 .title-fold-inner { min-height: 0; overflow: hidden; padding: 0 16px; }
-.title-fold.open .title-fold-inner { padding: 14px 16px; }
+.title-fold.open .title-fold-inner { padding: 14px 16px; max-height: min(72vh, 640px); overflow-y: auto; }
 
 #menu-status {
   min-height: 0;
@@ -608,6 +623,8 @@ html, body {
   font-size: 12.5px;
 }
 .howto span { color: var(--ink-dim); }
+.howto.techs { margin-top: 8px; }
+.howto.techs b { color: #ff9fb4; }
 kbd {
   font: 600 11px/1 ui-monospace, monospace;
   padding: 4px 6px;
@@ -693,6 +710,9 @@ kbd {
 @media (max-width: 640px) {
   #cam-wrap, #cam-wrap.size-m, #cam-wrap.size-l { width: 160px; }
   .spell { width: 52px; height: 52px; }
+  #techbar { top: 92px; gap: 3px; }
+  .spell.tech { width: 24px; height: 24px; }
+  .spell.tech .glyph { font-size: 12px; }
   #hints { display: none; }
   #cast-name { font-size: 30px; }
 }

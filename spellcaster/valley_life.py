@@ -604,6 +604,7 @@ class ValleyLifeAndToys3D:
         self.guardian_state = "sleep"  # sleep | chase | slam | dead
         self.guardian_timer = 0.0
         self.guardian_slam_cd = 3.5
+        self.guardian_enabled = True
         self.guardian_root, self.guardian_arms, self.guardian_eyes = self._build_guardian()
 
         self._spawn_birds_and_butterflies()
@@ -756,6 +757,9 @@ class ValleyLifeAndToys3D:
         self.guardian_slam_cd = 3.5
         self.guardian_root.show()
         self.guardian_root.setPos(self.guardian_x, self.guardian_y, self.terrain.get_height_at(self.guardian_x, self.guardian_y))
+        if not self.guardian_enabled:
+            self.guardian_state = "dead"
+            self.guardian_root.hide()
         for cr in self.crystals:
             cr.alive = True
             cr.respawn_timer = 0.0

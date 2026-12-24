@@ -76,10 +76,13 @@ class FirstPersonMageGame:
         height: int = 720,
         enable_audio: bool = True,
         rng_seed: Optional[int] = None,
+        *,
+        spawn_enemies: bool = True,
     ) -> None:
         self.width = width
         self.height = height
         self.rng = random.Random(rng_seed)
+        self.spawn_enemies = spawn_enemies
 
         self.renderer = FirstPersonArenaRenderer(width, height)
         self.sfx = SpellSoundBank(enabled=enable_audio)
@@ -829,6 +832,8 @@ class FirstPersonMageGame:
             self.monsters.remove(monster)
 
     def _update_spawning(self, dt: float) -> None:
+        if not self.spawn_enemies:
+            return
         self.spawn_timer -= dt
         if self.spawn_timer > 0.0 or len(self.monsters) >= 9:
             return
@@ -1386,7 +1391,7 @@ def run_graphical_game(
     pygame.display.set_caption("Arcane Hand Caster - First-Person CV Mage Duel")
     clock = pygame.time.Clock()
 
-    game = FirstPersonMageGame(width=width, height=height, enable_audio=True)
+    game = FirstPersonMageGame(width=width, height=height, enable_audio=True, spawn_enemies=False)
     cam_worker = CameraGestureWorker(
         camera_index=camera_index,
         preview_size=(260, 165),

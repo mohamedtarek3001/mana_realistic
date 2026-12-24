@@ -97,12 +97,15 @@ class Panda3DMageDuelApp:
         headless: bool = False,
         enable_audio: bool = True,
         enable_bloom: bool = True,
+        *,
+        spawn_enemies: bool = True,
     ) -> None:
         self.width = width
         self.height = height
         self.headless = headless
         self.is_fullscreen = False
         self.rng = random.Random(42)
+        self.spawn_enemies = spawn_enemies
 
         if headless:
             loadPrcFileData("", "window-type offscreen\naudio-library-name null\nsync-video false")
@@ -163,6 +166,7 @@ class Panda3DMageDuelApp:
         self.vfx = SpellVFXManager3D(self.base.render)
         self.city = CityDestruction3D(self.base.render, self.world.terrain, self.vfx.particles)
         self.valley_toys = ValleyLifeAndToys3D(self.base.render, self.world.terrain, self.vfx.particles)
+        self.valley_toys.guardian_enabled = spawn_enemies
         self.monsters_root = self.base.render.attachNewNode("monsters_3d_root")
 
         self.aim_ring_3d = make_ring_disc_node("aim_ring_3d", 1.35, 1.85, slices=28, color=(1.0, 0.92, 0.45, 0.92))
@@ -378,6 +382,7 @@ class Panda3DMageDuelApp:
         self.charge_elapsed: float = 0.0
         self.slash_draw_start = None
         self.slash_draw_cur = None
+        self._casting_from_camera = False
 
         self.smooth_aim_norm: Tuple[float, float] = (0.5, 0.48)
         self._prev_input_aim: Optional[Tuple[float, float]] = None
@@ -1807,6 +1812,8 @@ class Panda3DMageDuelApp:
                 self._damage_monsters_in_radius(mx, my, 12.5, 58.0, (255, 165, 45), element_tag="fire")
 
     def _update_spawning_3d(self, dt: float) -> None:
+        if not self.spawn_enemies:
+            return
         self.spawn_timer -= dt
         if self.spawn_timer > 0.0 or len(self.monsters) >= 10:
             return
@@ -1853,7 +1860,7 @@ class Panda3DMageDuelApp:
                     continue
 
             # Necromancer periodically conjures an Imp minion if left alive in mid-valley!
-            if m.kind == "necromancer" and m.frozen_timer <= 0.0 and len(self.monsters) < 10:
+            if self.spawn_enemies and m.kind == "necromancer" and m.frozen_timer <= 0.0 and len(self.monsters) < 10:
                 if self.rng.random() < dt * 0.14 and m.y > 38.0:
                     self.monsters.append(
                         Monster3DActor(
@@ -2104,6 +2111,11 @@ class Panda3DMageDuelApp:
                 break
 
         cam_state = self.cam_worker.get_state()
+        if self._casting_from_camera and not cam_state.camera_active:
+            # A camera outage is not an intentional release of a charged spell.
+            self.charging_gesture = GestureType.NONE
+            self.charge_elapsed = 0.0
+            self._casting_from_camera = False
 
         mouse_norm = self.smooth_aim_norm
         if self.base.mouseWatcherNode.hasMouse():
@@ -2150,6 +2162,10 @@ class Panda3DMageDuelApp:
             preview_rgb=cam_state.preview_rgb,
             camera_active=cam_state.camera_active,
         )
+        if not self.manual.is_open and not self.game_over:
+            self._casting_from_camera = (
+                self.charging_gesture != GestureType.NONE and key_gesture == GestureType.NONE
+            )
         self.cam_worker.set_visual_feedback(
             charge_ratio=self.get_charge_ratio(active_gesture),
             phase_rad=self.time_sec * 2.6,
@@ -2184,5 +2200,6 @@ def run_panda3d_game(
         force_demo=force_demo,
         headless=False,
         enable_audio=True,
+        spawn_enemies=False,
     )
     app.run()

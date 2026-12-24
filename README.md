@@ -64,6 +64,10 @@ Press **`[M]`** or **`[TAB]`** anytime in-game to open the **Illustrated Compend
 
 ## Run the HD 3D JJK Emulator
 
+Enemy spawning, including the Stone Guardian mini-boss, is temporarily disabled in all three game modes. Spells and environmental effects remain active.
+
+If the webcam stops delivering frames in Panda3D or Pygame, mouse and keyboard controls remain available while capture retries.
+
 ```powershell
 .\.venv\Scripts\python.exe main.py
 # Or launch in 1920x1080 Full HD:

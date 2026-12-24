@@ -1,6 +1,8 @@
 """Background webcam capture and MediaPipe hand-gesture worker thread."""
 
+from contextlib import ExitStack
 from dataclasses import dataclass, field
+import logging
 import threading
 import time
 from typing import List, Optional, Tuple
@@ -10,6 +12,10 @@ import numpy as np
 
 from spellcaster.gesture_detector import HandDetection, HandGestureDetector
 from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, resolve_dual_hand_gesture, technique_for_pose
+
+
+logger = logging.getLogger(__name__)
+_FRAME_TIMEOUT_SECONDS = 0.5
 
 
 @dataclass
@@ -55,16 +61,8 @@ class CameraGestureWorker:
         self._charge_ratio: float = 0.0
         self._phase_rad: float = 0.0
 
-        self._state = CameraFrameState(
-            detection=None,
-            norm_aim=(0.5, 0.5),
-            norm_palm=(0.5, 0.6),
-            hand_velocity=(0.0, 0.0),
-            hand_speed=0.0,
-            preview_rgb=None,
-            fps=0.0,
-            camera_active=False,
-        )
+        self._state = CameraFrameState(detection=None)
+        self._last_frame_at = 0.0
 
     def start(self) -> None:
         if not self.enabled or self._thread is not None:
@@ -86,44 +84,53 @@ class CameraGestureWorker:
 
     def get_state(self) -> CameraFrameState:
         with self._lock:
+            if self._state.camera_active and time.perf_counter() - self._last_frame_at >= _FRAME_TIMEOUT_SECONDS:
+                self._invalidate_frame_locked()
             return self._state
 
+    def _invalidate_frame_locked(self) -> None:
+        if self._state.camera_active:
+            logger.warning("Camera %d stopped delivering frames; clearing hand input", self.camera_index)
+            self._state = CameraFrameState(detection=None)
+
     def _run_loop(self) -> None:
-        cap = cv2.VideoCapture(self.camera_index)
-        if not cap or not cap.isOpened():
-            if cap:
-                cap.release()
-            with self._lock:
-                self._state = CameraFrameState(
-                    detection=None,
-                    norm_aim=(0.5, 0.5),
-                    norm_palm=(0.5, 0.6),
-                    hand_velocity=(0.0, 0.0),
-                    hand_speed=0.0,
-                    preview_rgb=None,
-                    fps=0.0,
-                    camera_active=False,
-                )
-            return
+        with ExitStack() as resources:
+            cap = cv2.VideoCapture(self.camera_index)
+            if cap is not None:
+                resources.callback(cap.release)
+            if cap is None or not cap.isOpened():
+                with self._lock:
+                    self._invalidate_frame_locked()
+                return
 
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.capture_width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.capture_height)
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.capture_width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.capture_height)
 
-        detector = HandGestureDetector(num_hands=2)
-        prev_t = time.perf_counter()
-        fps_smooth = 30.0
-        prev_track_pt: Optional[Tuple[float, float]] = None
-        vel_smooth = [0.0, 0.0]
+            detector = HandGestureDetector(num_hands=2)
+            resources.callback(detector.close)
+            prev_t: Optional[float] = None
+            fps_smooth = 30.0
+            prev_track_pt: Optional[Tuple[float, float]] = None
+            vel_smooth = [0.0, 0.0]
 
-        try:
             while not self._stop_event.is_set():
                 ok, raw = cap.read()
                 if not ok or raw is None:
+                    with self._lock:
+                        self._invalidate_frame_locked()
+                    prev_t = None
                     time.sleep(0.01)
                     continue
 
                 now = time.perf_counter()
-                dt = max(1e-3, now - prev_t)
+                if prev_t is None or now - prev_t >= _FRAME_TIMEOUT_SECONDS:
+                    detector.reset_tracking()
+                    prev_track_pt = None
+                    vel_smooth[:] = (0.0, 0.0)
+                    fps_smooth = 30.0
+                    dt = 1.0 / fps_smooth
+                else:
+                    dt = max(1e-3, now - prev_t)
                 prev_t = now
                 fps_smooth = fps_smooth * 0.85 + (1.0 / dt) * 0.15
 
@@ -238,6 +245,7 @@ class CameraGestureWorker:
                 preview_rgb = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2RGB)
 
                 with self._lock:
+                    self._last_frame_at = now
                     self._state = CameraFrameState(
                         detection=primary,
                         hands=hands,
@@ -251,6 +259,3 @@ class CameraGestureWorker:
                         fps=fps_smooth,
                         camera_active=True,
                     )
-        finally:
-            detector.close()
-            cap.release()

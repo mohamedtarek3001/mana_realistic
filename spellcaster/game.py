@@ -1,5 +1,6 @@
 """AR webcam spell-casting game engine, visual effects, enemies, and HUD."""
 
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 import math
 import random
@@ -111,10 +112,18 @@ DEMO_KEY_MAP: Dict[int, GestureType] = {
 class SpellCasterGame:
     """Real-time AR spell-casting game driven by hand gesture categorization."""
 
-    def __init__(self, width: int = 1280, height: int = 720, rng_seed: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        width: int = 1280,
+        height: int = 720,
+        rng_seed: Optional[int] = None,
+        *,
+        spawn_enemies: bool = True,
+    ) -> None:
         self.width = width
         self.height = height
         self.rng = random.Random(rng_seed)
+        self.spawn_enemies = spawn_enemies
 
         self.show_spellbook: bool = True
         self.phase_rad: float = 0.0
@@ -391,6 +400,8 @@ class SpellCasterGame:
             self.enemies.remove(enemy)
 
     def _update_spawning(self, dt: float) -> None:
+        if not self.spawn_enemies:
+            return
         self.spawn_timer -= dt
         if self.spawn_timer > 0.0 or len(self.enemies) >= 12:
             return
@@ -909,43 +920,46 @@ def run_app(camera_index: int = 0, width: int = 1280, height: int = 720, force_d
     cap: Optional[cv2.VideoCapture] = None
     demo_mode = force_demo
 
-    if not demo_mode:
-        cap = cv2.VideoCapture(camera_index)
-        if cap is not None and cap.isOpened():
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-            ok, sample = cap.read()
-            if ok and sample is not None:
-                height, width = sample.shape[:2]
-            else:
-                cap.release()
-                cap = None
-                demo_mode = True
-        else:
+    with ExitStack() as resources:
+        if not demo_mode:
+            cap = cv2.VideoCapture(camera_index)
             if cap is not None:
-                cap.release()
+                resources.callback(cap.release)
+            if cap is not None and cap.isOpened():
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+                ok, sample = cap.read()
+                if ok and sample is not None:
+                    height, width = sample.shape[:2]
+                else:
+                    demo_mode = True
+            else:
+                demo_mode = True
+            if demo_mode:
+                resources.close()
                 cap = None
-            demo_mode = True
 
-    game = SpellCasterGame(width=width, height=height)
-    detector = None if demo_mode else HandGestureDetector(num_hands=1)
+        game = SpellCasterGame(width=width, height=height, spawn_enemies=False)
+        detector = None if demo_mode else HandGestureDetector(num_hands=1)
+        if detector is not None:
+            resources.callback(detector.close)
 
-    window_name = "Arcane Hand Caster - CV Spell Game"
-    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+        window_name = "Arcane Hand Caster - CV Spell Game"
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+        resources.callback(cv2.destroyAllWindows)
 
-    mouse_xy = [width // 2, height // 2]
-    active_demo_gesture = [GestureType.NONE]
+        mouse_xy = [width // 2, height // 2]
+        active_demo_gesture = [GestureType.NONE]
 
-    def on_mouse(event: int, x: int, y: int, flags: int, param) -> None:
-        mouse_xy[0] = x
-        mouse_xy[1] = y
+        def on_mouse(event: int, x: int, y: int, flags: int, param) -> None:
+            mouse_xy[0] = x
+            mouse_xy[1] = y
 
-    cv2.setMouseCallback(window_name, on_mouse)
+        cv2.setMouseCallback(window_name, on_mouse)
 
-    prev_time = time.perf_counter()
-    demo_hold_timer = 0.0
+        prev_time = time.perf_counter()
+        demo_hold_timer = 0.0
 
-    try:
         while True:
             now = time.perf_counter()
             dt = now - prev_time
@@ -992,9 +1006,3 @@ def run_app(camera_index: int = 0, width: int = 1280, height: int = 720, force_d
             elif key in DEMO_KEY_MAP:
                 active_demo_gesture[0] = DEMO_KEY_MAP[key]
                 demo_hold_timer = 0.65
-    finally:
-        if detector is not None:
-            detector.close()
-        if cap is not None:
-            cap.release()
-        cv2.destroyAllWindows()

@@ -1,18 +1,24 @@
 """Unit tests for hand gesture classification, rotation invariance, detector, and spell game engine."""
 
 import math
-from typing import List, Tuple
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, List, Optional, Tuple
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
-from spellcaster.game import Enemy, SpellCasterGame, build_synthetic_hand_detection
+from spellcaster.camera_worker import CameraFrameState, CameraGestureWorker
+from spellcaster.game import Enemy, SpellCasterGame, build_synthetic_hand_detection, run_app
 from spellcaster.gesture_detector import (
     GestureSmoother,
     HandGestureDetector,
     classify_hand_landmarks,
 )
 from spellcaster.spells import GestureType, SPELLS_BY_GESTURE, SpellCategory
+
+if TYPE_CHECKING:
+    from spellcaster.panda_game import Panda3DMageDuelApp
 
 
 def make_hand_landmarks(
@@ -68,6 +74,21 @@ def make_hand_landmarks(
             rotated.append((rx, ry))
         return rotated
     return pts
+
+
+def make_landmarker_result(
+    *hands: Tuple[Optional[str], float, List[Tuple[float, float]]],
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        hand_landmarks=[
+            [SimpleNamespace(x=(x + dx) / 640, y=y / 480) for x, y in points]
+            for _, dx, points in hands
+        ],
+        handedness=[
+            [SimpleNamespace(category_name=side)] if side else []
+            for side, _, _ in hands
+        ],
+    )
 
 
 class TestGestureClassification(unittest.TestCase):
@@ -163,6 +184,191 @@ class TestGestureClassification(unittest.TestCase):
 
 
 class TestDetectorAndGameEngine(unittest.TestCase):
+    def test_detector_keeps_history_with_each_hand_when_hands_cross_or_leave(self) -> None:
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        point = make_hand_landmarks(False, True, False, False, False)
+        fist = make_hand_landmarks(False, False, False, False, False)
+        palm = make_hand_landmarks(True, True, True, True, True)
+
+        with patch("spellcaster.gesture_detector.mp_vision.HandLandmarker.create_from_options") as create:
+            create.return_value.detect_for_video.side_effect = [
+                make_landmarker_result(("Left", -100, point), ("Right", 100, fist)),
+            ] * 4 + [
+                make_landmarker_result(("Left", 110, point), ("Right", -110, fist)),
+                make_landmarker_result(("Left", 115, palm)),
+                make_landmarker_result(("Left", 115, point), ("Right", -110, palm)),
+            ]
+            with HandGestureDetector() as detector:
+                for _ in range(4):
+                    left_initial, right_initial = detector.detect_hands(frame)
+
+                right_crossed, left_crossed = detector.detect_hands(frame)
+                self.assertEqual((right_crossed.handedness, right_crossed.gesture), ("Right", GestureType.FIST))
+                self.assertEqual((left_crossed.handedness, left_crossed.gesture), ("Left", GestureType.POINT))
+                self.assertLess(right_crossed.palm_center[0], right_crossed.aim_point[0])
+                self.assertLess(right_crossed.aim_point[0], right_initial.aim_point[0])
+                self.assertLess(left_initial.aim_point[0], left_crossed.aim_point[0])
+                self.assertLess(left_crossed.aim_point[0], left_crossed.landmarks_px[8][0])
+
+                left_remaining, = detector.detect_hands(frame)
+                self.assertEqual(left_remaining.raw_gesture, GestureType.OPEN_PALM)
+                self.assertEqual(left_remaining.gesture, GestureType.POINT)
+
+                right_returned, _ = detector.detect_hands(frame)
+                self.assertEqual(right_returned.gesture, GestureType.OPEN_PALM)
+                self.assertEqual(right_returned.aim_point, right_returned.palm_center)
+
+    def test_detector_does_not_share_history_for_ambiguous_handedness(self) -> None:
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        point = make_hand_landmarks(False, True, False, False, False)
+        fist = make_hand_landmarks(False, False, False, False, False)
+        palm = make_hand_landmarks(True, True, True, True, True)
+
+        for side in ("Left", None):
+            with (
+                self.subTest(side=side),
+                patch("spellcaster.gesture_detector.mp_vision.HandLandmarker.create_from_options") as create,
+            ):
+                create.return_value.detect_for_video.side_effect = [
+                    make_landmarker_result(("Left", -100, point), ("Right", 100, point)),
+                ] * 4 + [
+                    make_landmarker_result((side, -100, palm), (side, 100, fist)),
+                    make_landmarker_result(("Left", 100, fist)),
+                ]
+                with HandGestureDetector() as detector:
+                    for _ in range(4):
+                        detector.detect_hands(frame)
+                    ambiguous = detector.detect_hands(frame)
+                    self.assertEqual([hand.gesture for hand in ambiguous], [GestureType.OPEN_PALM, GestureType.FIST])
+                    self.assertEqual([hand.aim_point for hand in ambiguous], [hand.palm_center for hand in ambiguous])
+                    resolved, = detector.detect_hands(frame)
+                    self.assertEqual(resolved.gesture, GestureType.FIST)
+                    self.assertEqual(resolved.aim_point, resolved.palm_center)
+
+    def test_camera_worker_releases_capture_when_detector_startup_fails(self) -> None:
+        worker = CameraGestureWorker()
+        with (
+            patch("spellcaster.camera_worker.cv2.VideoCapture") as capture,
+            patch("spellcaster.camera_worker.HandGestureDetector", side_effect=RuntimeError("model unavailable")),
+        ):
+            capture.return_value.isOpened.return_value = True
+            with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+                worker._run_loop()
+            capture.return_value.release.assert_called_once_with()
+
+    def test_ar_startup_failure_releases_acquired_resources(self) -> None:
+        for fail_in_detector in (True, False):
+            with (
+                self.subTest(fail_in_detector=fail_in_detector),
+                patch("spellcaster.game.cv2") as cv,
+                patch("spellcaster.game.HandGestureDetector") as detector,
+            ):
+                cap = cv.VideoCapture.return_value
+                cap.isOpened.return_value = True
+                cap.read.return_value = (True, np.zeros((480, 640, 3), dtype=np.uint8))
+                if fail_in_detector:
+                    detector.side_effect = RuntimeError("model unavailable")
+                    expected_error = "model unavailable"
+                else:
+                    cv.setMouseCallback.side_effect = RuntimeError("window setup failed")
+                    expected_error = "window setup failed"
+
+                with self.assertRaisesRegex(RuntimeError, expected_error):
+                    run_app()
+
+                cap.release.assert_called_once_with()
+                if fail_in_detector:
+                    cv.namedWindow.assert_not_called()
+                else:
+                    detector.return_value.close.assert_called_once_with()
+                    cv.destroyAllWindows.assert_called_once_with()
+
+    def test_camera_drops_failed_and_stalled_frames_and_recovers(self) -> None:
+        worker = CameraGestureWorker()
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        detected = build_synthetic_hand_detection(GestureType.POINT, (320, 240))
+        recovered = build_synthetic_hand_detection(GestureType.OPEN_PALM, (100, 100))
+        snapshots = []
+        clock = Mock()
+        clock.perf_counter.return_value = 1.0
+
+        def capture_frames():
+            yield True, frame
+            snapshots.append(worker.get_state())
+            yield False, None
+            snapshots.append(worker.get_state())
+            clock.perf_counter.return_value = 1.1
+            yield True, frame
+            snapshots.append(worker.get_state())
+            clock.perf_counter.return_value = 1.7
+            snapshots.append(worker.get_state())
+            yield True, frame
+            snapshots.append(worker.get_state())
+            worker.stop()
+            yield False, None
+
+        with (
+            patch("spellcaster.camera_worker.cv2.VideoCapture") as capture,
+            patch("spellcaster.camera_worker.HandGestureDetector") as detector,
+            patch("spellcaster.camera_worker.time", clock),
+            self.assertLogs("spellcaster.camera_worker", level="WARNING"),
+        ):
+            capture.return_value.read.side_effect = capture_frames()
+            detector.return_value.detect_hands.side_effect = [[detected], [recovered], [detected]]
+            worker._run_loop()
+
+        live, failed, after_failure, stalled, after_stall = snapshots
+        self.assertEqual(live.resolved_gesture, GestureType.POINT)
+        for unavailable in (failed, stalled):
+            self.assertFalse(unavailable.camera_active)
+            self.assertEqual(unavailable.resolved_gesture, GestureType.NONE)
+            self.assertFalse(unavailable.hands)
+            self.assertIsNone(unavailable.preview_rgb)
+        for active, gesture in ((after_failure, GestureType.OPEN_PALM), (after_stall, GestureType.POINT)):
+            self.assertTrue(active.camera_active)
+            self.assertEqual(active.resolved_gesture, gesture)
+            self.assertEqual(active.hand_speed, 0.0)
+
+    def _check_panda_camera_outage(self, app: "Panda3DMageDuelApp") -> None:
+        gesture = GestureType.POINT
+        hand = build_synthetic_hand_detection(gesture, (400, 300))
+        holding = CameraFrameState(detection=hand, hands=[hand], resolved_gesture=gesture, camera_active=True)
+        with (
+            patch.object(app.base, "mouseWatcherNode", Mock(hasMouse=Mock(return_value=False))),
+            patch("spellcaster.panda_game.ClockObject") as clock,
+            patch.object(app.cam_worker, "get_state", return_value=holding) as state,
+        ):
+            clock.getGlobalClock.return_value.getDt.return_value = 0.1
+            task = Mock()
+            for camera_active in (False, True):
+                with self.subTest(camera_active=camera_active):
+                    state.return_value = holding
+                    for _ in range(3):
+                        app._frame_task(task)
+                    self.assertGreaterEqual(app.charge_elapsed, SPELLS_BY_GESTURE[gesture].charge_time)
+
+                    state.return_value = CameraFrameState(detection=None, camera_active=camera_active)
+                    app._frame_task(task)
+                    self.assertEqual(app.charge_elapsed, 0.0)
+                    self.assertEqual(app.cooldowns[gesture] > 0.0, camera_active)
+
+    def test_enemy_free_opencv_and_pygame_modes_still_cast_spells(self) -> None:
+        from spellcaster.pygame_game import FirstPersonMageGame
+
+        gesture = GestureType.OPEN_PALM
+        spell = SPELLS_BY_GESTURE[gesture]
+        detection = build_synthetic_hand_detection(gesture, (400, 300))
+        overlay = SpellCasterGame(800, 600, spawn_enemies=False)
+        pygame_game = FirstPersonMageGame(800, 600, enable_audio=False, spawn_enemies=False)
+        for name, step, enemies in (
+            ("OpenCV", lambda: overlay.step(0.1, detection), overlay.enemies),
+            ("Pygame", lambda: pygame_game.step(0.1, gesture, (0.5, 0.5)), pygame_game.monsters),
+        ):
+            with self.subTest(mode=name):
+                casts = [step() for _ in range(12)]
+                self.assertIn(spell, casts)
+                self.assertFalse(enemies)
+
     def test_mediapipe_detector_runs_on_blank_frame(self) -> None:
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
         with HandGestureDetector(num_hands=2) as detector:
@@ -370,8 +576,18 @@ class TestDetectorAndGameEngine(unittest.TestCase):
         from spellcaster.panda_game import Panda3DMageDuelApp
         from spellcaster.panda_spells_and_actors import Monster3DActor
 
-        app = Panda3DMageDuelApp(width=800, height=600, headless=True, enable_audio=False)
+        app = Panda3DMageDuelApp(width=800, height=600, headless=True, enable_audio=False, spawn_enemies=False)
         try:
+            casts = [app.step(0.1, GestureType.OPEN_PALM, (0.5, 0.5)) for _ in range(12)]
+            self.assertIn(SPELLS_BY_GESTURE[GestureType.OPEN_PALM], casts)
+            self.assertFalse(app.monsters)
+            self.assertEqual(app.valley_toys.guardian_state, "dead")
+            self._check_panda_camera_outage(app)
+            app.spawn_enemies = True
+            app.valley_toys.guardian_enabled = True
+            app.reset_game()
+            self.assertEqual(app.valley_toys.guardian_state, "sleep")
+
             # 1. Verify deformable 3D terrain crater carving + Nature's Blessing 3D restoration
             tx, ty = 0.0, 30.0
             orig_h = app.world.terrain.get_height_at(tx, ty)

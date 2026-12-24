@@ -280,10 +280,8 @@ class HandGestureDetector:
             min_tracking_confidence=min_tracking_confidence,
         )
         self._landmarker = mp_vision.HandLandmarker.create_from_options(options)
-        self._smoothing_window = smoothing_window
         self._smoothers: Dict[str, GestureSmoother] = {
-            "slot_0": GestureSmoother(window_size=smoothing_window),
-            "slot_1": GestureSmoother(window_size=smoothing_window),
+            side: GestureSmoother(window_size=smoothing_window) for side in ("Left", "Right")
         }
         self._last_timestamp_ms: int = 0
 
@@ -298,8 +296,12 @@ class HandGestureDetector:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
+    def reset_tracking(self) -> None:
+        for smoother in self._smoothers.values():
+            smoother.reset()
+
     def detect_hands(self, frame_bgr: np.ndarray, timestamp_ms: Optional[int] = None) -> List[HandDetection]:
-        """Detect up to 2 hands sorted left-to-right on screen, each smoothed independently."""
+        """Return up to two hands in screen order, smoothing unambiguous hand identities."""
         h, w = frame_bgr.shape[:2]
         rgb = np.ascontiguousarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
@@ -312,28 +314,29 @@ class HandGestureDetector:
 
         result = self._landmarker.detect_for_video(mp_image, timestamp_ms)
         if not result.hand_landmarks:
-            for sm in self._smoothers.values():
-                sm.reset()
+            self.reset_tracking()
             return []
 
         raw_entries = []
         for idx, landmarks in enumerate(result.hand_landmarks):
-            handedness = "Right"
+            handedness = "Unknown"
             if result.handedness and idx < len(result.handedness) and result.handedness[idx]:
-                handedness = result.handedness[idx][0].category_name or "Right"
+                handedness = result.handedness[idx][0].category_name or "Unknown"
             pts_float = [(lm.x * w, lm.y * h) for lm in landmarks]
             palm_indices = (0, 5, 9, 13, 17)
             palm_x = int(round(sum(pts_float[i][0] for i in palm_indices) / len(palm_indices)))
             palm_y = int(round(sum(pts_float[i][1] for i in palm_indices) / len(palm_indices)))
             raw_entries.append((palm_x, palm_y, handedness, pts_float))
 
-        # Sort left-to-right in screen space so slot_0 is consistently the left-side hand
+        # A missing or duplicate identity cannot safely reuse a previous hand's history.
+        side_counts = Counter(entry[2] for entry in raw_entries)
+        for side, smoother in self._smoothers.items():
+            if side_counts[side] != 1:
+                smoother.reset()
         raw_entries.sort(key=lambda item: item[0])
-        if len(raw_entries) == 1:
-            self._smoothers["slot_1"].reset()
 
         detections: List[HandDetection] = []
-        for slot_idx, (palm_x, palm_y, handedness, pts_float) in enumerate(raw_entries[:2]):
+        for palm_x, palm_y, handedness, pts_float in raw_entries[:2]:
             pts_px = [(int(round(px)), int(round(py))) for px, py in pts_float]
             raw_gesture, raw_conf, finger_states = classify_hand_landmarks(pts_float)
             palm_center = (palm_x, palm_y)
@@ -348,8 +351,11 @@ class HandGestureDetector:
             else:
                 raw_aim = palm_center
 
-            slot_key = f"slot_{slot_idx}"
-            gesture, stability, smooth_aim = self._smoothers[slot_key].update(raw_gesture, raw_aim)
+            smoother = self._smoothers.get(handedness)
+            if smoother is not None and side_counts[handedness] == 1:
+                gesture, stability, smooth_aim = smoother.update(raw_gesture, raw_aim)
+            else:
+                gesture, stability, smooth_aim = raw_gesture, 1.0, raw_aim
             spell = SPELLS_BY_GESTURE.get(technique_for_pose(gesture))
             confidence = round(raw_conf * stability, 2)
 

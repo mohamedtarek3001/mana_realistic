@@ -272,6 +272,24 @@ html, body {
 }
 #gesture-cue.on { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* Spell combos: what to cast next while a combo starter is fresh. */
+#combo-hint {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 66px);
+  transform: translateX(-50%) translateY(4px);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(14, 10, 28, 0.5);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 180ms ease, transform var(--spring-dur) var(--spring);
+}
+#combo-hint.on { opacity: 0.92; transform: translateX(-50%) translateY(0); }
+
 #cast-name {
   position: absolute;
   left: 0;
@@ -702,6 +720,8 @@ html, body {
 .howto span { color: var(--ink-dim); }
 .howto.techs { margin-top: 8px; }
 .howto.techs b { color: #ff9fb4; }
+.howto.combos { margin-top: 8px; }
+.howto.combos b { color: #ffc46b; }
 kbd {
   font: 600 11px/1 ui-monospace, monospace;
   padding: 4px 6px;

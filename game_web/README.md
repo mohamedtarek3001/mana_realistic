@@ -72,6 +72,21 @@ Two-hand seals (hand tracking, movement hand not pinching):
 | Domain: Unlimited Void | Peace + peace (or crossed fingers on either hand) | O |
 | Zenith | Three fingers + three fingers | 5 |
 
+### Combos
+
+Cast a second spell soon after the first and the pair adds an extra effect on top of both. Gestures, keys and the mouse all count. While a combo is open, a hint under the crosshair shows what to cast next. A finished combo doesn't start another.
+
+| Combo | First, then | Within | Extra effect |
+| --- | --- | --- | --- |
+| Firestorm | Fireball, Force Push | 1.6 s | Four more fireballs fan out |
+| Thunderfall | Lightning, Meteor | 1.8 s | Two more meteors fall beside the target, then lightning strikes each |
+| Supernova | Zenith, Black Hole | 3.2 s | A big arcane nova at the hole, then three more around it |
+| Shockwave | Meteor, Force Push | 2.0 s | An arcane nova bursts out from you |
+| Storm Blade | Cleave, Lightning | 1.4 s | Three more bolts strike along the view |
+| Tri-Slash | Force Push, Cleave | 1.4 s | Two more blades cut at about 40° to yours |
+
+The combos are defined in `src/combos.ts`.
+
 WASD to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
 
 Movement has momentum (speed builds into a sprint, brakes firmly, turns around fast) and the wizard leans into turns. Space again in mid-air for a magic double jump; tap Space for a short hop or hold it for full height. Jumps still count just after running off a ledge and when pressed just before landing. Left Alt (or double-tap W/A/S/D) dashes, once more in mid-air, with a 0.75 s cooldown. Hard landings kick up dust and dip the camera.

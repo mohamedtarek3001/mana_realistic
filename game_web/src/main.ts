@@ -19,7 +19,8 @@ import { Chunks } from './chunks.ts';
 import { coolCuts } from './slice.ts';
 import { Player } from './player.ts';
 import { Input } from './input.ts';
-import { SPELL_INFO, Spells } from './spells.ts';
+import { SPELL_INFO, Spells, type CastRequest } from './spells.ts';
+import { ComboTracker, type ComboDef } from './combos.ts';
 import { Hud } from './hud.ts';
 import { Sfx } from './audio.ts';
 import { HandTracker, type HandFrame } from './hand/tracker.ts';
@@ -641,10 +642,76 @@ async function main(): Promise<void> {
     const target = aimTarget(new THREE.Vector3());
     player.cast(spell);
     fpStaff.triggerCast(spell, screenDir);
-    spells.cast({ spell, origin, aim, target, camRight: right, camUp: up, screenDir, power, eye: camera.position.clone(), cut: cutThrough(at, screenDir) });
+    const req: CastRequest = { spell, origin, aim, target, camRight: right, camUp: up, screenDir, power, eye: camera.position.clone(), cut: cutThrough(at, screenDir) };
+    spells.cast(req);
     const reactAs = isTechnique(spell) ? REACT_AS[spell] : spell;
     if (reactAs) creatures.onSpell(reactAs, origin, target, 10, player.position);
     hud.cast(spell, now, label);
+    const combo = combos.register(spell, now);
+    if (combo) runCombo(combo, req, at);
+  };
+
+  // ---- spell combos ----------------------------------------------------------
+  const combos = new ComboTracker();
+  /** Combo extras that land a moment after the cast (game time). */
+  const comboQueue: { t: number; run: () => void }[] = [];
+  const comboHint = $('combo-hint');
+  let comboHintText = '';
+  const later = (delay: number, run: () => void): void => { comboQueue.push({ t: now + delay, run }); };
+  const extra = (req: CastRequest, spell: SpellKind, target: THREE.Vector3, power: number, more: Partial<CastRequest> = {}): void => {
+    spells.cast({ ...req, spell, target, power, aim: target.clone().sub(req.eye).normalize(), ...more });
+  };
+  const onGround = (p: THREE.Vector3): THREE.Vector3 => p.setY(heightAt(p.x, p.z));
+  const runCombo = (combo: ComboDef, req: CastRequest, at: { x: number; y: number }): void => {
+    const col = new THREE.Color(combo.colour);
+    hud.banner(`${combo.name}!`, combo.colour);
+    fx.punch(0.42, 0.75, 0.06, 0.12, col);
+    sfx.chime(1.45);
+    sfx.shimmer(990, 0.1, 0.7);
+    const { origin, target, camRight, camUp, aim } = req;
+    switch (combo.id) {
+      case 'firestorm': {
+        const toward = target.clone().sub(origin);
+        [-24, 24, -12, 12].forEach((deg, i) => {
+          const t = origin.clone().add(toward.clone().applyAxisAngle(camUp, THREE.MathUtils.degToRad(deg)));
+          later(0.05 + i * 0.07, () => extra(req, 'fireball', t, 0.6));
+        });
+        break;
+      }
+      case 'thunderfall': {
+        [-1, 1].forEach((side, i) => {
+          const t = onGround(target.clone().addScaledVector(camRight, side * 7).addScaledVector(aim, i * 3));
+          later(0.3 + i * 0.28, () => extra(req, 'meteor', t, 0.7));
+          later(0.95 + i * 0.28, () => extra(req, 'bolt', t.clone(), 0.8, { origin: t.clone().add(new THREE.Vector3(0, 30, 0)) }));
+        });
+        break;
+      }
+      case 'supernova': {
+        const c = (spells.blackHolePos() ?? target).clone();
+        later(0.15, () => spells.arcaneNova(c, 16));
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2;
+          later(0.45 + i * 0.2, () => spells.arcaneNova(c.clone().add(new THREE.Vector3(Math.cos(a) * 9, 0, Math.sin(a) * 9)), 9));
+        }
+        break;
+      }
+      case 'shockwave':
+        later(0.08, () => spells.arcaneNova(player.feet(), 13));
+        break;
+      case 'stormblade': {
+        const pts = [target.clone().addScaledVector(aim, -6), target.clone().addScaledVector(camRight, 5), target.clone().addScaledVector(aim, 6)];
+        pts.forEach((p, i) => later(0.12 + i * 0.12, () => extra(req, 'bolt', onGround(p), 0.75)));
+        break;
+      }
+      case 'trislash': {
+        const base = Math.atan2(req.screenDir.y, req.screenDir.x);
+        [-0.7, 0.7].forEach((off, i) => {
+          const dir = { x: Math.cos(base + off), y: Math.sin(base + off) };
+          later(0.1 + i * 0.1, () => extra(req, 'cleave', target.clone(), 0.75, { screenDir: dir, cut: cutThrough(at, dir) }));
+        });
+        break;
+      }
+    }
   };
 
   // Test hooks for headless checks and tuning.
@@ -790,6 +857,24 @@ async function main(): Promise<void> {
     const gdt = dt * fx.timeScale();
     now += dt;
     spells.beginFrame();
+    if (comboQueue.length) {
+      const due = comboQueue.filter((q) => q.t <= now);
+      if (due.length) {
+        comboQueue.splice(0, comboQueue.length, ...comboQueue.filter((q) => q.t > now));
+        for (const q of due) q.run();
+      }
+    }
+    {
+      // While a combo starter is fresh, show what to cast next.
+      const open = playing ? combos.open(now) : [];
+      const text = open.map((o) => `${SPELL_INFO[o.combo.then].name} → ${o.combo.name}`).join(' · ');
+      if (text !== comboHintText) {
+        comboHintText = text;
+        comboHint.textContent = text;
+        comboHint.style.color = open[0]?.combo.colour ?? '';
+        comboHint.classList.toggle('on', !!text);
+      }
+    }
 
     tracker.poll();
     if (calib.active) { calib.tick(tMs); renderCalib(tMs); }

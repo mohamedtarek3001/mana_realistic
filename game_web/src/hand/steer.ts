@@ -1,4 +1,4 @@
-import { PinchDetector, pinchPoint } from './gestures.ts';
+import { PINCH, PinchDetector, pinchPoint } from './gestures.ts';
 import type { HandFrame } from './tracker.ts';
 
 /**
@@ -39,7 +39,8 @@ export class HandSteer {
   aspect = 4 / 3;
 
   // Steering hand uses a slightly wider, ultra-forgiving pinch so holding the joystick never drops!
-  private pinch = new PinchDetector(0.42, 0.62, 2);
+  // It scales with the (calibrated) casting pinch: 0.42 / 0.62 at the defaults.
+  private pinch = new PinchDetector(() => ({ on: PINCH.on * (0.42 / 0.27), off: PINCH.off * (0.62 / 0.44) }), 2);
   private lastT = -1;
 
   update(frame: HandFrame | null, now: number, dt: number): void {

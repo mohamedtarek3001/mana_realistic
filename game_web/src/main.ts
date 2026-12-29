@@ -32,6 +32,7 @@ import { FirstPersonStaff } from './fp-staff.ts';
 import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
 import { AutoQuality, DEFAULT_SETTINGS, loadSettings, PRESETS, saveSettings, type QualityLevel } from './settings.ts';
+import { applyCalibration, Calibrator } from './hand/calibration.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -230,6 +231,8 @@ async function main(): Promise<void> {
   const offGestures = new GestureRecognizer(false);
   /** Two-hand seals (both hands' poses together cast the fusion techniques). */
   const fusion = new FusionTracker();
+  /** Measures the player's pinch and cast speeds; nothing casts while it runs. */
+  const calib = new Calibrator();
   let lastSteerGrabMs = -1e9;
   const syncCameraShape = (r: GestureRecognizer): void => {
     if (!tracker.video.videoWidth) return;
@@ -240,25 +243,27 @@ async function main(): Promise<void> {
     handFrame = f;
     if (!f) {
       const ev = gestures.release();
-      if (ev) pendingGestures.push(ev);
+      if (ev && !calib.active) pendingGestures.push(ev);
       gestures.reset();
+      calib.feed(null, gestures.state, performance.now());
       return;
     }
     syncCameraShape(gestures);
     const ev = gestures.update(f);
+    if (calib.active) { calib.feed(f, gestures.state, performance.now()); return; }
     if (ev) pendingGestures.push(ev);
   });
   tracker.onOtherFrame((f) => {
     // Hold off while steering and briefly after letting go, so reaching for the stick never casts.
     if (!f || steer.mode === 'grab' || f.t - lastSteerGrabMs < 450) {
       const ev = f ? null : offGestures.release();
-      if (ev) pendingGestures.push(ev);
+      if (ev && !calib.active) pendingGestures.push(ev);
       offGestures.reset();
       return;
     }
     syncCameraShape(offGestures);
     const ev = offGestures.update(f);
-    if (ev) pendingGestures.push(ev);
+    if (ev && !calib.active) pendingGestures.push(ev);
   });
   /** Which hand's gesture state drives the HUD: the one currently priming or charging a spell. */
   const activeHand = (): { state: GestureState; frame: HandFrame | null } => {
@@ -315,7 +320,7 @@ async function main(): Promise<void> {
       try { document.exitPointerLock(); } catch { /* ignore */ }
     }
   };
-  const begin = async (withHand: boolean): Promise<void> => {
+  const begin = async (withHand: boolean, calibrating = false): Promise<void> => {
     sfx.unlock();
     sfx.chime();
     if (withHand && !tracker.running) {
@@ -347,7 +352,8 @@ async function main(): Promise<void> {
     playing = true;
     menu.classList.add('hidden');
     hudEl.classList.remove('hidden');
-    input.lock();
+    // Calibration needs the mouse free for its buttons.
+    if (!calibrating) input.lock();
   };
   const handSeg = $('hand-seg');
   const showHand = (): void => {
@@ -394,6 +400,9 @@ async function main(): Promise<void> {
   const fpsBox = $<HTMLInputElement>('set-fps');
   const trackPills = $('track-pills');
   const trackNote = $('track-note');
+  const calibNote = $('calib-note');
+  const calibReset = $<HTMLButtonElement>('calib-reset');
+  applyCalibration(settings.calibration);
   const trackerModeFor = (): 'auto' | 'worker' | 'main' => (settings.handTracking === 'auto' ? settings.handAuto ?? 'auto' : settings.handTracking);
   tracker.mode = trackerModeFor();
   const trackNoteText = (): string => {
@@ -427,6 +436,11 @@ async function main(): Promise<void> {
     fpsBox.checked = settings.showFps;
     for (const b of trackPills.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.t === settings.handTracking));
     trackNote.textContent = trackNoteText();
+    const c = settings.calibration;
+    calibNote.textContent = c
+      ? `Calibrated ${c.at ? new Date(c.at).toLocaleDateString() : ''}: pinch ${c.pinchOn.toFixed(2)}/${c.pinchOff.toFixed(2)}, flick ${c.flickSpeed.toFixed(1)}, slam ${c.slamSpeed.toFixed(1)}, push ${c.pushGrowth.toFixed(2)}.`
+      : 'Using the default limits. Calibrate to fit gestures to your hand, camera and casting speed.';
+    calibReset.disabled = !c;
   };
   const changed = (): void => { saveSettings(settings); applySettings(); syncSettingsUi(); };
   for (const b of qualityPills.querySelectorAll<HTMLButtonElement>('button')) {
@@ -461,8 +475,8 @@ async function main(): Promise<void> {
     });
   }
   $('set-reset').addEventListener('click', () => {
-    const { mood, view } = settings;
-    Object.assign(settings, DEFAULT_SETTINGS, { mood, view });
+    const { mood, view, calibration } = settings;
+    Object.assign(settings, DEFAULT_SETTINGS, { mood, view, calibration });
     autoQuality.reset();
     changed();
     applyQuality();
@@ -470,6 +484,69 @@ async function main(): Promise<void> {
   });
   applySettings();
   syncSettingsUi();
+
+  // ---- hand calibration ----------------------------------------------------
+  const calibEl = $('calib');
+  const calibEls = {
+    step: $('calib-step'), title: $('calib-title'), text: $('calib-text'), bar: $('calib-bar'),
+    live: $('calib-live'), sum: $<HTMLTableElement>('calib-sum'), skip: $('calib-skip'), save: $('calib-save'),
+  };
+  let calibShown = '';
+  const renderCalib = (t: number): void => {
+    const v = calib.view(t);
+    calibEls.bar.style.width = `${Math.round(v.progress * 100)}%`;
+    const key = `${v.step}|${v.live}`;
+    if (key === calibShown) return;
+    calibShown = key;
+    calibEls.step.textContent = v.step === 'done' ? 'Hand calibration' : `Hand calibration · step ${v.index} of ${v.count}`;
+    calibEls.title.textContent = v.title;
+    calibEls.text.textContent = v.text;
+    calibEls.live.textContent = v.live;
+    const done = v.step === 'done';
+    calibEls.skip.classList.toggle('hidden', done);
+    calibEls.save.classList.toggle('hidden', !done);
+    calibEls.sum.classList.toggle('hidden', !done);
+    calibEls.sum.replaceChildren(...(v.summary ?? []).map((r) => {
+      const tr = document.createElement('tr');
+      for (const s of [r.label, r.from, `→ ${r.to}`]) { const td = document.createElement('td'); td.textContent = s; tr.append(td); }
+      return tr;
+    }));
+  };
+  const endCalibration = (): void => {
+    calib.cancel();
+    calibEl.classList.add('hidden');
+    camWrap.classList.toggle('off', !showCam);
+    pendingGestures.length = 0;
+  };
+  const startCalibration = async (): Promise<void> => {
+    if (calib.active) return;
+    await begin(true, true);
+    if (!handMode) { openMenu(); return; }
+    camWrap.classList.remove('off');
+    gestures.reset();
+    calib.start(settings.calibration, performance.now());
+    calibShown = '';
+    renderCalib(performance.now());
+    calibEl.classList.remove('hidden');
+  };
+  $('calib-start').addEventListener('click', () => { void startCalibration(); });
+  calibReset.addEventListener('click', () => {
+    settings.calibration = null;
+    applyCalibration(null);
+    changed();
+  });
+  calibEls.skip.addEventListener('click', () => calib.skip(performance.now()));
+  calibEls.save.addEventListener('click', () => {
+    const c = calib.finish();
+    if (c) {
+      settings.calibration = c;
+      applyCalibration(c);
+      changed();
+      hud.banner('Calibration saved', '#8fd8ff');
+    }
+    endCalibration();
+  });
+  $('calib-cancel').addEventListener('click', endCalibration);
   const moodPills = $('mood-pills');
   const syncMoodPills = (m: SkyMood): void => {
     for (const b of moodPills.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.mood === m));
@@ -501,9 +578,10 @@ async function main(): Promise<void> {
     }
   });
   addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && calib.active) { endCalibration(); return; }
     if (e.code === 'Escape' && playing && !document.pointerLockElement) openMenu();
   });
-  canvas.addEventListener('click', () => { if (playing && !input.locked) input.lock(); });
+  canvas.addEventListener('click', () => { if (playing && !input.locked && !calib.active) input.lock(); });
 
   // ---- casting -------------------------------------------------------------
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
@@ -697,6 +775,7 @@ async function main(): Promise<void> {
     spells.beginFrame();
 
     tracker.poll();
+    if (calib.active) { calib.tick(tMs); renderCalib(tMs); }
     if (playing && handMode) steer.update(tracker.other, tMs, dt);
     else if (steer.mode !== 'idle' || steer.forward || steer.yawRate) steer.reset();
     if (steer.mode === 'grab') lastSteerGrabMs = tMs;
@@ -795,7 +874,7 @@ async function main(): Promise<void> {
     // Two-hand seals: both hands' detailed poses together (a pinching movement hand is the joystick, never a seal).
     {
       const offFree = !!tracker.other && steer.mode !== 'grab' && tMs - lastSteerGrabMs > 450;
-      const both = playing && handMode && !!handFrame && offFree;
+      const both = playing && handMode && !!handFrame && offFree && !calib.active;
       const pts = (f: HandFrame | null): { x: number; y: number }[] | null => f ? f.image.map((q) => ({ x: q.x * gestures.aspect, y: q.y })) : null;
       const moving = Math.max(gestures.state.speed, offGestures.state.speed) > 2.6;
       const seal = fusion.update(tMs, dt, both ? gestures.state.handPose : null, both ? offGestures.state.handPose : null, pts(handFrame), pts(tracker.other), moving);

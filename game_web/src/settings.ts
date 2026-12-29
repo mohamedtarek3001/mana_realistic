@@ -3,6 +3,8 @@
  * graphics quality levels and the auto-quality tuner that picks one from frame times.
  */
 
+import { parseCalibration, type Calibration } from './hand/calibration.ts';
+
 export type QualityPreset = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 export type ViewPref = 'first' | 'third' | null;
 
@@ -26,6 +28,8 @@ export interface Settings {
   handTracking: 'auto' | 'worker' | 'main';
   /** What Auto hand tracking settled on for this PC (null = not measured yet). */
   handAuto: 'worker' | 'main' | null;
+  /** The player's measured gesture limits (null = defaults). */
+  calibration: Calibration | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -41,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLevel: 0,
   handTracking: 'auto',
   handAuto: null,
+  calibration: null,
 };
 
 const KEY = 'wizard.settings';
@@ -64,6 +69,7 @@ export function loadSettings(): Settings {
     autoLevel: Math.round(clamp(raw['autoLevel'], 0, AUTO_LADDER.length - 1, d.autoLevel)),
     handTracking: oneOf(raw['handTracking'], ['auto', 'worker', 'main'] as const, d.handTracking),
     handAuto: oneOf(raw['handAuto'], ['worker', 'main', null] as const, d.handAuto),
+    calibration: parseCalibration(raw['calibration']),
   };
 }
 

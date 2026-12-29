@@ -53,6 +53,20 @@
       </div>
     </div>
 
+    <div id="calib" class="hidden" role="dialog" aria-label="Hand calibration" aria-live="polite">
+      <div class="calib-kicker" id="calib-step"></div>
+      <h3 id="calib-title"></h3>
+      <p id="calib-text"></p>
+      <div class="calib-bar"><i id="calib-bar"></i></div>
+      <div class="calib-live" id="calib-live"></div>
+      <table class="calib-sum hidden" id="calib-sum"></table>
+      <div class="calib-actions">
+        <button type="button" id="calib-skip">Skip step</button>
+        <button type="button" class="primary hidden" id="calib-save">Save</button>
+        <button type="button" id="calib-cancel">Cancel</button>
+      </div>
+    </div>
+
     <!-- Clean full-bleed cinematic title screen (bottom-left anchor so the sweeping valley shines!) -->
     <div id="menu">
       <div class="title-scrim" aria-hidden="true"></div>
@@ -108,6 +122,14 @@
                 </div>
               </div>
               <p class="set-note" id="track-note"></p>
+              <div class="set-row">
+                <span class="hand-title">Hand calibration</span>
+                <div class="set-buttons">
+                  <button type="button" class="ghost" id="calib-start">Calibrate</button>
+                  <button type="button" class="ghost" id="calib-reset">Use defaults</button>
+                </div>
+              </div>
+              <p class="set-note" id="calib-note"></p>
               <label class="set-row"><span class="hand-title">Master volume</span><input type="range" id="set-master" min="0" max="100" step="5" /><output id="set-master-out"></output></label>
               <label class="set-row"><span class="hand-title">Effects</span><input type="range" id="set-effects" min="0" max="100" step="5" /><output id="set-effects-out"></output></label>
               <label class="set-row"><span class="hand-title">Music &amp; ambience</span><input type="range" id="set-music" min="0" max="100" step="5" /><output id="set-music-out"></output></label>

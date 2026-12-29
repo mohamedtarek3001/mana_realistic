@@ -61,6 +61,9 @@ export interface GestureState {
   techCharge: number;
   /** Palm lengths per second. */
   speed: number;
+  /** Palm velocity, palm lengths per second (x right, y down). */
+  vx: number;
+  vy: number;
   /** Relative palm growth per second (toward the camera is positive). */
   growth: number;
   /** Palm centre in mirrored image space. */
@@ -122,10 +125,12 @@ export function pinchRatio(w: P3[]): number {
 export class PinchDetector {
   down = false;
   private streak = 0;
-  constructor(private onThresh = PINCH_ON, private offThresh = PINCH_OFF, private confirmFrames = 3) {}
+  /** `thresh` is read every frame so calibration changes apply at once. */
+  constructor(private thresh: () => { on: number; off: number } = () => PINCH, private confirmFrames = 3) {}
   update(w: P3[]): boolean {
     const r = pinchRatio(w);
-    const want = this.down ? r < this.offThresh : r < this.onThresh;
+    const t = this.thresh();
+    const want = this.down ? r < t.off : r < t.on;
     if (want !== this.down) {
       if (++this.streak >= this.confirmFrames) { this.down = want; this.streak = 0; }
     } else this.streak = 0;
@@ -133,8 +138,10 @@ export class PinchDetector {
   }
   reset(): void { this.down = false; this.streak = 0; }
 }
-const PINCH_ON = 0.27;
-const PINCH_OFF = 0.44;
+/** Pinch closes below `on` and opens above `off` (palm lengths). Calibration adjusts both. */
+export const PINCH = { on: 0.27, off: 0.44 };
+export const DEFAULT_PINCH = { ...PINCH };
+export const DEFAULT_THRESHOLDS = { ...THRESHOLDS };
 
 /** Midpoint of thumb and index tips in image space: where a pinch draws. */
 export function pinchPoint(im: P3[]): { x: number; y: number } {
@@ -167,7 +174,7 @@ export function classifyPose(w: P3[]): Pose {
   const ringCurled = isCurled(w, 13, 14, 15, 16);
   const pinkyCurled = isCurled(w, 17, 18, 19, 20);
 
-  if (pinchRatio(w) < PINCH_ON && (middle || ring)) return 'pinch';
+  if (pinchRatio(w) < PINCH.on && (middle || ring)) return 'pinch';
   if (count >= 4) return 'open';
   if (count === 0) {
     // Thumbs-up (thumb straight & raised above curled index knuckle) -> Black Hole!
@@ -226,12 +233,14 @@ export class GestureRecognizer {
     techCharging: false,
     techCharge: 0,
     speed: 0,
+    vx: 0,
+    vy: 0,
     growth: 0,
     palm: { x: 0.5, y: 0.5 },
     armed: true,
     draw: null,
   };
-  private pinch = new PinchDetector(PINCH_ON, PINCH_OFF, 3);
+  private pinch = new PinchDetector();
   private history: Sample[] = [];
   private cooldownUntil = 0;
   private settleUntil = 0;
@@ -351,6 +360,8 @@ export class GestureRecognizer {
     const st = this.state;
     st.pose = pose;
     st.speed = speed;
+    st.vx = speed ? vx : 0;
+    st.vy = speed ? vy : 0;
     st.growth = growth;
     st.palm = { x: px, y: py };
 
@@ -506,7 +517,7 @@ export class GestureRecognizer {
     st.primeProgress = st.readySpell ? Math.min(1, this.primeMs / PRIME_MS) : 0;
     if (!st.armed || !primed || f.t < this.settleUntil) return null;
     // Thumb and index close together: a pinch is starting or ending, never fire another spell by accident.
-    if (pinchRatio(f.world) < PINCH_OFF) return null;
+    if (pinchRatio(f.world) < PINCH.off) return null;
 
     const fire = (spell: SpellKind, over: number): GestureEvent => {
       st.armed = false;
@@ -531,8 +542,8 @@ export class GestureRecognizer {
       return fire('fireball', Math.max((speed - THRESHOLDS.flickSpeed) / 8, (growth - THRESHOLDS.pushGrowth * 0.82) / 3));
     }
     // Horns sign (index + pinky) held & flicked -> Arcane Lightning Bolt!
-    if (held === 'horns' && (speed > 5.0 || growth > THRESHOLDS.pushGrowth * 0.78)) {
-      return fire('bolt', Math.max((speed - 5.0) / 7, (growth - THRESHOLDS.pushGrowth * 0.78) / 2.8));
+    if (held === 'horns' && (speed > THRESHOLDS.flickSpeed || growth > THRESHOLDS.pushGrowth * 0.78)) {
+      return fire('bolt', Math.max((speed - THRESHOLDS.flickSpeed) / 7, (growth - THRESHOLDS.pushGrowth * 0.78) / 2.8));
     }
     return null;
   }

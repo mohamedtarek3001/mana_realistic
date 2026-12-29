@@ -99,6 +99,15 @@
               <p class="set-note" id="quality-note"></p>
               <label class="set-row"><span class="hand-title">Resolution</span><input type="range" id="set-scale" min="50" max="100" step="5" /><output id="set-scale-out"></output></label>
               <label class="set-row"><span class="hand-title">Show FPS</span><input type="checkbox" id="set-fps" /></label>
+              <div class="set-row">
+                <span class="hand-title">Hand tracking</span>
+                <div class="mood-pills" id="track-pills" role="radiogroup" aria-label="Where hand tracking runs">
+                  <button type="button" data-t="auto">Auto</button>
+                  <button type="button" data-t="worker">Background</button>
+                  <button type="button" data-t="main">Main thread</button>
+                </div>
+              </div>
+              <p class="set-note" id="track-note"></p>
               <label class="set-row"><span class="hand-title">Master volume</span><input type="range" id="set-master" min="0" max="100" step="5" /><output id="set-master-out"></output></label>
               <label class="set-row"><span class="hand-title">Effects</span><input type="range" id="set-effects" min="0" max="100" step="5" /><output id="set-effects-out"></output></label>
               <label class="set-row"><span class="hand-title">Music &amp; ambience</span><input type="range" id="set-music" min="0" max="100" step="5" /><output id="set-music-out"></output></label>

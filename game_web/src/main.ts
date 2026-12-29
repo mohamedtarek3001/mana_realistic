@@ -326,6 +326,7 @@ async function main(): Promise<void> {
       try {
         await tracker.start();
         handMode = true;
+        syncSettingsUi();
         status.classList.remove('show');
         camWrap.classList.toggle('off', !showCam);
         if (!player.firstPerson && settings.view !== 'third') player.toggleView();
@@ -391,6 +392,18 @@ async function main(): Promise<void> {
     sensitivity: { el: $<HTMLInputElement>('set-sens'), out: $('set-sens-out'), k: 100 },
   } as const;
   const fpsBox = $<HTMLInputElement>('set-fps');
+  const trackPills = $('track-pills');
+  const trackNote = $('track-note');
+  const trackerModeFor = (): 'auto' | 'worker' | 'main' => (settings.handTracking === 'auto' ? settings.handAuto ?? 'auto' : settings.handTracking);
+  tracker.mode = trackerModeFor();
+  const trackNoteText = (): string => {
+    const live = tracker.inference ? ` Running: ${tracker.inference === 'worker' ? 'background' : 'main thread'}.` : '';
+    if (settings.handTracking === 'worker') return `Runs beside the game so it never stalls a frame; can detect less often on integrated graphics.${live}`;
+    if (settings.handTracking === 'main') return `Runs between frames: the most detections per second, at some FPS cost.${live}`;
+    if (settings.handAuto === 'worker') return `Auto picked background on this PC.${live}`;
+    if (settings.handAuto === 'main') return `Auto picked the main thread: background tracking detected too few frames on this PC.${live}`;
+    return `Tries background tracking first and keeps it only if it detects often enough.${live}`;
+  };
   const QUALITY_NOTE = {
     auto: 'Adjusts resolution, grass, shadows and bloom to hold a smooth frame rate.',
     low: 'Lower resolution, sparse grass, no bloom. For integrated graphics.',
@@ -412,6 +425,8 @@ async function main(): Promise<void> {
       s.out.textContent = key === 'sensitivity' ? `${v.toFixed(1)}×` : `${Math.round(v * 100)}%`;
     }
     fpsBox.checked = settings.showFps;
+    for (const b of trackPills.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.t === settings.handTracking));
+    trackNote.textContent = trackNoteText();
   };
   const changed = (): void => { saveSettings(settings); applySettings(); syncSettingsUi(); };
   for (const b of qualityPills.querySelectorAll<HTMLButtonElement>('button')) {
@@ -430,12 +445,28 @@ async function main(): Promise<void> {
     });
   }
   fpsBox.addEventListener('change', () => { settings.showFps = fpsBox.checked; changed(); });
+  const applyTrackingMode = (): void => { void tracker.setMode(trackerModeFor()).then(syncSettingsUi); };
+  tracker.onAutoDecision = (use, hz) => {
+    console.info(`Auto hand tracking: ${use} (background detected ${hz.toFixed(1)}/s)`);
+    settings.handAuto = use;
+    saveSettings(settings);
+    syncSettingsUi();
+  };
+  for (const b of trackPills.querySelectorAll<HTMLButtonElement>('button')) {
+    b.addEventListener('click', () => {
+      settings.handTracking = (b.dataset.t as typeof settings.handTracking) || 'auto';
+      if (settings.handTracking === 'auto') settings.handAuto = null;
+      changed();
+      applyTrackingMode();
+    });
+  }
   $('set-reset').addEventListener('click', () => {
     const { mood, view } = settings;
     Object.assign(settings, DEFAULT_SETTINGS, { mood, view });
     autoQuality.reset();
     changed();
     applyQuality();
+    applyTrackingMode();
   });
   applySettings();
   syncSettingsUi();
@@ -540,6 +571,7 @@ async function main(): Promise<void> {
     pinResolution: (r: number | null) => pinResolution(r),
     resolution: () => dpr,
     quality: () => ({ preset: settings.quality, level: currentLevel().name, dpr, shadowEvery, bloom: post.bloom.enabled }),
+    tracking: () => ({ running: tracker.running, inference: tracker.inference, delegate: tracker.delegate, inferences: tracker.inferences, inferMs: Math.round(tracker.inferMs * 10) / 10, latencyMs: Math.round(tracker.latencyMs) }),
   };
 
   addEventListener('resize', () => {
@@ -654,7 +686,7 @@ async function main(): Promise<void> {
       fpsFrames++;
       fpsTime += raw;
       if (fpsTime >= 0.5) {
-        fpsEl.textContent = `${Math.round(fpsFrames / fpsTime)} FPS · ${currentLevel().name} · ${Math.round(dpr * 100)}%`;
+        fpsEl.textContent = `${Math.round(fpsFrames / fpsTime)} FPS · ${currentLevel().name} · ${Math.round(dpr * 100)}%${handMode && tracker.inference ? ` · hands: ${tracker.inference}` : ''}`;
         fpsFrames = 0;
         fpsTime = 0;
       }

@@ -22,6 +22,10 @@ export interface Settings {
   view: ViewPref;
   /** Auto quality level reached last session, so a slow PC does not start at the top again. */
   autoLevel: number;
+  /** Where hand tracking runs (see HandTracker.mode). */
+  handTracking: 'auto' | 'worker' | 'main';
+  /** What Auto hand tracking settled on for this PC (null = not measured yet). */
+  handAuto: 'worker' | 'main' | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,6 +39,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mood: 'meadow',
   view: null,
   autoLevel: 0,
+  handTracking: 'auto',
+  handAuto: null,
 };
 
 const KEY = 'wizard.settings';
@@ -56,6 +62,8 @@ export function loadSettings(): Settings {
     mood: oneOf(raw['mood'], ['meadow', 'sunset', 'twilight'] as const, d.mood),
     view: oneOf(raw['view'], ['first', 'third', null] as const, d.view),
     autoLevel: Math.round(clamp(raw['autoLevel'], 0, AUTO_LADDER.length - 1, d.autoLevel)),
+    handTracking: oneOf(raw['handTracking'], ['auto', 'worker', 'main'] as const, d.handTracking),
+    handAuto: oneOf(raw['handAuto'], ['worker', 'main', null] as const, d.handAuto),
   };
 }
 

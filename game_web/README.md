@@ -82,6 +82,10 @@ Movement has momentum (speed builds into a sprint, brakes firmly, turns around f
 - **Graphics:** Auto, Low, Medium, High or Ultra. Auto watches the frame rate: below about 50 FPS it steps down through seven levels (resolution first, then grass density, shadow detail and update rate, then bloom). Above about 70 FPS it climbs back up. It remembers where it settled for next time.
 - **Resolution:** a 50–100% slider on top of any preset.
 - **Show FPS:** a corner readout of the frame rate, quality level and render resolution.
+- **Hand tracking:** where MediaPipe runs.
+  - **Background:** a Web Worker, so detection never stalls a frame.
+  - **Main thread:** between frames.
+  - **Auto (default):** measures the background worker the first time tracking starts and keeps it only if it detects at least about 15 frames a second. Otherwise it moves to the main thread and remembers that for this PC. On integrated graphics, the worker's GPU work runs behind the game's, so the main thread usually wins there.
 - **Volumes:** master, effects, and music & ambience.
 - **Mouse sensitivity.**
 
@@ -91,7 +95,7 @@ Tracking follows only your right hand, so the other one can hold a mic. If your 
 
 ## Layout
 
-- `src/hand/`: webcam tracking (`tracker.ts`), gesture rules (`gestures.ts`), the webcam inset, and a synthetic hand for testing (`window.__wizard.gesture('cleave')`).
+- `src/hand/`: webcam tracking (`tracker.ts`, with `landmark-worker.ts` for background inference), gesture rules (`gestures.ts`), the webcam inset, and a synthetic hand for testing (`window.__wizard.gesture('cleave')`).
 - `src/spells.ts`: the web spells.
 - `src/techniques.ts`: the cursed techniques' names, keys, pose bindings and two-hand seals; `src/jjk.ts`: their effects.
 - `src/slice.ts`: exact plane cutting. Triangles crossing the plane are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.

@@ -31,6 +31,7 @@ import { MagicHand } from './magic-hand.ts';
 import { FirstPersonStaff } from './fp-staff.ts';
 import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
+import { AutoQuality, DEFAULT_SETTINGS, loadSettings, PRESETS, saveSettings, type QualityLevel } from './settings.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -284,6 +285,7 @@ async function main(): Promise<void> {
   setTimeout(() => loading.remove(), 1050);
 
   // ---- menu ----------------------------------------------------------------
+  const settings = loadSettings();
   const menu = $('menu'), hudEl = $('hud'), camWrap = $('cam-wrap'), status = $('menu-status');
   const hintSky = $('hint-sky'), hintSound = $('hint-sound');
   let playing = false;
@@ -326,7 +328,7 @@ async function main(): Promise<void> {
         handMode = true;
         status.classList.remove('show');
         camWrap.classList.toggle('off', !showCam);
-        if (!player.firstPerson) player.toggleView();
+        if (!player.firstPerson && settings.view !== 'third') player.toggleView();
       } catch (e) {
         handMode = false;
         status.textContent = `Camera unavailable: ${e instanceof Error ? e.message : String(e)}. Mouse and keys still work.`;
@@ -359,12 +361,84 @@ async function main(): Promise<void> {
   }
   const controlsFold = $('controls-fold');
   const toggleControls = $('toggle-controls');
+  const settingsFold = $('settings-fold');
+  const toggleSettings = $('toggle-settings');
+  const setFold = (fold: HTMLElement, btn: HTMLElement, open: boolean): void => {
+    fold.classList.toggle('open', open);
+    fold.setAttribute('aria-hidden', String(!open));
+    btn.setAttribute('aria-expanded', String(open));
+  };
   toggleControls.addEventListener('click', () => {
     const open = !controlsFold.classList.contains('open');
-    controlsFold.classList.toggle('open', open);
-    controlsFold.setAttribute('aria-hidden', String(!open));
-    toggleControls.setAttribute('aria-expanded', String(open));
+    setFold(settingsFold, toggleSettings, false);
+    setFold(controlsFold, toggleControls, open);
   });
+  toggleSettings.addEventListener('click', () => {
+    const open = !settingsFold.classList.contains('open');
+    setFold(controlsFold, toggleControls, false);
+    setFold(settingsFold, toggleSettings, open);
+  });
+
+  // ---- settings (saved between sessions) -----------------------------------
+  const fpsEl = $('fps');
+  const qualityPills = $('quality-pills');
+  const qualityNote = $('quality-note');
+  const sliders = {
+    renderScale: { el: $<HTMLInputElement>('set-scale'), out: $('set-scale-out'), k: 100 },
+    master: { el: $<HTMLInputElement>('set-master'), out: $('set-master-out'), k: 100 },
+    effects: { el: $<HTMLInputElement>('set-effects'), out: $('set-effects-out'), k: 100 },
+    music: { el: $<HTMLInputElement>('set-music'), out: $('set-music-out'), k: 100 },
+    sensitivity: { el: $<HTMLInputElement>('set-sens'), out: $('set-sens-out'), k: 100 },
+  } as const;
+  const fpsBox = $<HTMLInputElement>('set-fps');
+  const QUALITY_NOTE = {
+    auto: 'Adjusts resolution, grass, shadows and bloom to hold a smooth frame rate.',
+    low: 'Lower resolution, sparse grass, no bloom. For integrated graphics.',
+    medium: 'Native resolution, lighter grass and shadows.',
+    high: 'Full grass, sharp shadows, slight supersampling on high-DPI screens.',
+    ultra: 'Supersampled, 4K shadows updated every frame. Needs a strong GPU.',
+  } as const;
+  const applySettings = (): void => {
+    sfx.setVolumes(settings.master, settings.effects, settings.music);
+    player.lookSensitivity = settings.sensitivity;
+    fpsEl.classList.toggle('hidden', !settings.showFps);
+  };
+  const syncSettingsUi = (): void => {
+    for (const b of qualityPills.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.q === settings.quality));
+    qualityNote.textContent = QUALITY_NOTE[settings.quality];
+    for (const [key, s] of Object.entries(sliders) as [keyof typeof sliders, typeof sliders[keyof typeof sliders]][]) {
+      const v = settings[key];
+      s.el.value = String(Math.round(v * s.k));
+      s.out.textContent = key === 'sensitivity' ? `${v.toFixed(1)}×` : `${Math.round(v * 100)}%`;
+    }
+    fpsBox.checked = settings.showFps;
+  };
+  const changed = (): void => { saveSettings(settings); applySettings(); syncSettingsUi(); };
+  for (const b of qualityPills.querySelectorAll<HTMLButtonElement>('button')) {
+    b.addEventListener('click', () => {
+      settings.quality = (b.dataset.q as typeof settings.quality) || 'auto';
+      if (settings.quality === 'auto') { autoQuality.reset(); settings.autoLevel = 0; }
+      changed();
+      applyQuality();
+    });
+  }
+  for (const [key, s] of Object.entries(sliders) as [keyof typeof sliders, typeof sliders[keyof typeof sliders]][]) {
+    s.el.addEventListener('input', () => {
+      settings[key] = Number(s.el.value) / s.k;
+      changed();
+      if (key === 'renderScale') applyQuality();
+    });
+  }
+  fpsBox.addEventListener('change', () => { settings.showFps = fpsBox.checked; changed(); });
+  $('set-reset').addEventListener('click', () => {
+    const { mood, view } = settings;
+    Object.assign(settings, DEFAULT_SETTINGS, { mood, view });
+    autoQuality.reset();
+    changed();
+    applyQuality();
+  });
+  applySettings();
+  syncSettingsUi();
   const moodPills = $('mood-pills');
   const syncMoodPills = (m: SkyMood): void => {
     for (const b of moodPills.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.mood === m));
@@ -375,8 +449,17 @@ async function main(): Promise<void> {
       const m = (b.dataset.mood as SkyMood) || 'meadow';
       lighting.setMood(m);
       syncMoodPills(m);
+      settings.mood = m;
+      saveSettings(settings);
     });
   }
+  if (settings.mood !== lighting.mood) { lighting.setMood(settings.mood); syncMoodPills(settings.mood); }
+  if (settings.view && (settings.view === 'first') !== player.firstPerson) player.toggleView();
+  const toggleView = (): void => {
+    player.toggleView();
+    settings.view = player.firstPerson ? 'first' : 'third';
+    saveSettings(settings);
+  };
   $('play-hand').addEventListener('click', () => { void begin(true); });
   $('play-mouse').addEventListener('click', () => { void begin(false); });
   document.addEventListener('pointerlockchange', () => {
@@ -456,6 +539,7 @@ async function main(): Promise<void> {
     start: (hand: boolean) => begin(hand),
     pinResolution: (r: number | null) => pinResolution(r),
     resolution: () => dpr,
+    quality: () => ({ preset: settings.quality, level: currentLevel().name, dpr, shadowEvery, bloom: post.bloom.enabled }),
   };
 
   addEventListener('resize', () => {
@@ -500,30 +584,50 @@ async function main(): Promise<void> {
     blackhole: new THREE.Color(2.8, 1.0, 5.2),
     ...Object.fromEntries(TECHNIQUE_KINDS.map((k) => [k, new THREE.Color(...TECHNIQUES[k].glow)])),
   } as Record<SpellKind, THREE.Color>;
-  // Adaptive resolution: if frames run long for a second, render fewer pixels; recover when there is headroom.
-  let dpr = MAX_DPR, slowFor = 0, fastFor = 0;
+  // Graphics quality: a fixed preset, or Auto, which walks a ladder of levels from frame times.
+  let dpr = MAX_DPR;
+  let shadowEvery = 2;
   // Test hook: hold the render resolution fixed so a performance harness compares like with like.
   let pinnedDpr: number | null = null;
-  const pinResolution = (r: number | null): void => {
-    pinnedDpr = r;
-    slowFor = fastFor = 0;
-    if (r === null || r === dpr) return;
+  const autoQuality = new AutoQuality();
+  autoQuality.index = settings.autoLevel;
+  const setDpr = (r: number): void => {
+    if (Math.abs(r - dpr) < 1e-3) return;
     dpr = r;
     renderer.setPixelRatio(dpr);
     renderer.setSize(innerWidth, innerHeight);
     post.resize(innerWidth, innerHeight);
   };
-  const adaptResolution = (raw: number): void => {
-    if (document.hidden || pinnedDpr !== null) return;
-    if (raw > 1 / 52) { slowFor += raw; fastFor = 0; } else if (raw < 1 / 75) { fastFor += raw; slowFor = 0; } else { slowFor = fastFor = 0; }
-    const next = slowFor > 1 ? Math.max(0.7, dpr - 0.15) : fastFor > 4 ? Math.min(MAX_DPR, dpr + 0.1) : dpr;
-    if (next !== dpr) {
-      dpr = next; slowFor = fastFor = 0;
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(innerWidth, innerHeight);
-      post.resize(innerWidth, innerHeight);
+  const currentLevel = (): QualityLevel => (settings.quality === 'auto' ? autoQuality.level : PRESETS[settings.quality]);
+  const applyQuality = (): void => {
+    const q = currentLevel();
+    // Ultra supersamples on standard screens (the canvas has no MSAA); other levels never exceed the screen's ratio.
+    const base = settings.quality === 'ultra' ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : Math.min(q.dpr, devicePixelRatio);
+    if (pinnedDpr === null) setDpr(Math.max(0.35, base * settings.renderScale));
+    meadow.setDensity(q.grass);
+    shadowEvery = q.shadowEvery;
+    post.bloom.enabled = q.bloom;
+    const sun = lighting.sun;
+    if (sun.shadow.mapSize.x !== q.shadowSize) {
+      sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      sun.shadow.map?.dispose();
+      (sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+      renderer.shadowMap.needsUpdate = true;
     }
   };
+  const pinResolution = (r: number | null): void => {
+    pinnedDpr = r;
+    if (r === null) applyQuality(); else setDpr(r);
+  };
+  const adaptQuality = (raw: number): void => {
+    if (document.hidden || pinnedDpr !== null || settings.quality !== 'auto') return;
+    if (autoQuality.step(raw)) {
+      applyQuality();
+      settings.autoLevel = autoQuality.index;
+      saveSettings(settings);
+    }
+  };
+  applyQuality();
   const CUE_LABEL = {
     cleave: 'Pinch · Drag Wide to Slice',
     fireball: 'Point · Flick Fireball · Hold still for Red',
@@ -540,11 +644,21 @@ async function main(): Promise<void> {
   };
   spells.onRestore = restoreValley;
   spells.playerPos = () => player.position;
+  let fpsFrames = 0, fpsTime = 0;
   const frame = (): void => {
     const tMs = performance.now();
     const raw = Math.max(0, (tMs - lastFrameMs) / 1000);
     lastFrameMs = tMs;
-    adaptResolution(raw);
+    adaptQuality(raw);
+    if (settings.showFps) {
+      fpsFrames++;
+      fpsTime += raw;
+      if (fpsTime >= 0.5) {
+        fpsEl.textContent = `${Math.round(fpsFrames / fpsTime)} FPS · ${currentLevel().name} · ${Math.round(dpr * 100)}%`;
+        fpsFrames = 0;
+        fpsTime = 0;
+      }
+    }
     const dt = Math.min(raw, 1 / 20);
     const gdt = dt * fx.timeScale();
     now += dt;
@@ -559,10 +673,12 @@ async function main(): Promise<void> {
     player.handLook.yaw = steer.yawRate;
     player.handLook.pitch = steer.pitchRate;
     if (playing) {
-      if (input.wasPressed('KeyV')) player.toggleView();
+      if (input.wasPressed('KeyV')) toggleView();
       if (input.wasPressed('KeyT')) {
         const next = lighting.cycleMood();
         syncMoodPills(next);
+        settings.mood = next;
+        saveSettings(settings);
         sfx.chime(next === 'twilight' ? 0.82 : next === 'sunset' ? 1.05 : 1.2);
         const label = next === 'meadow' ? 'Sunlit Meadow' : next === 'sunset' ? 'Golden Sunset' : 'Enchanted Twilight';
         const col = next === 'meadow' ? '#8fd8ff' : next === 'sunset' ? '#ffae52' : '#c9a2ff';
@@ -952,8 +1068,8 @@ async function main(): Promise<void> {
 
     fx.glow.setViewportHeight(renderer.domElement.height);
     fx.smoke.setViewportHeight(renderer.domElement.height);
-    // Amortize shadow map renders to every 2nd frame: halves shadow GPU cost with zero visible lag!
-    if ((frameCount++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
+    // Amortize shadow map renders across frames (every 2nd by default; the quality level sets the cadence).
+    if (frameCount++ % shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
     chunks.draw();
     post.composer.render(dt);
     input.endFrame();

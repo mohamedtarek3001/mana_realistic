@@ -63,6 +63,8 @@ export class Player {
   handMove = { strafe: 0, forward: 0 };
   /** View turn rates from the hand, rad/s (yaw left, pitch up). */
   handLook = { yaw: 0, pitch: 0 };
+  /** Mouse look multiplier (settings menu). */
+  lookSensitivity = 1;
   pitch = -0.08;
   grounded = false;
   /** 0 = third person, 1 = first person. */
@@ -413,8 +415,8 @@ export class Player {
   update(dt: number, input: Input | null, lookEnabled: boolean): void {
     this.time += dt;
     if (input && lookEnabled) {
-      this.yaw -= input.dx * 0.0024;
-      this.pitch = clamp(this.pitch - input.dy * 0.0022, -1.25, 1.1);
+      this.yaw -= input.dx * 0.0024 * this.lookSensitivity;
+      this.pitch = clamp(this.pitch - input.dy * 0.0022 * this.lookSensitivity, -1.25, 1.1);
     }
 
     // Wish direction from keys, relative to the camera yaw.

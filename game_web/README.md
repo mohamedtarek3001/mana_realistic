@@ -76,6 +76,17 @@ WASD to move, Shift to run, Space to jump, V switches first and third person (wi
 
 Movement has momentum (speed builds into a sprint, brakes firmly, turns around fast) and the wizard leans into turns. Space again in mid-air for a magic double jump; tap Space for a short hop or hold it for full height. Jumps still count just after running off a ledge and when pressed just before landing. Left Alt (or double-tap W/A/S/D) dashes, once more in mid-air, with a 0.75 s cooldown. Hard landings kick up dust and dip the camera.
 
+### Settings
+
+**Settings** on the title screen (Esc in game) holds:
+- **Graphics:** Auto, Low, Medium, High or Ultra. Auto watches the frame rate: below about 50 FPS it steps down through seven levels (resolution first, then grass density, shadow detail and update rate, then bloom). Above about 70 FPS it climbs back up. It remembers where it settled for next time.
+- **Resolution:** a 50–100% slider on top of any preset.
+- **Show FPS:** a corner readout of the frame rate, quality level and render resolution.
+- **Volumes:** master, effects, and music & ambience.
+- **Mouse sensitivity.**
+
+Everything is saved in the browser (or the desktop app), along with the sky mood, the first/third-person view, the casting hand, the webcam size and mute.
+
 Tracking follows only your right hand, so the other one can hold a mic. If your camera mirrors its own feed and it follows the wrong hand, press J to swap (remembered in the browser).
 
 ## Layout
@@ -89,6 +100,7 @@ Tracking follows only your right hand, so the other one can hold a mic. If your 
 - `src/world/ground.ts`: craters. The terrain mesh, its colours, the grass field and a tiled physics collider are updated in place.
 - `src/world/`: the valley. `terrain.ts` (spawn rise, stream channel, paths, ground colour), `grass.ts` (instanced grass and flower drifts that wrap around the camera), `sky.ts` (painted sky dome, clouds, haze, far mountains, lights), `water.ts` (the stream), `nature.ts` and `scatter.ts` (Quaternius trees, bushes, flowers and rocks), `town.ts` (cottage, stone house, stone tower and well).
 - `src/fx/`: particles, screen shake, hitstop, bloom and the impact pass.
+- `src/settings.ts`: saved settings, graphics quality levels, and the Auto quality tuner.
 - `desktop/main.cjs`: the Electron shell for the Windows app (serves `dist/` from `app://`, GPU flags, camera permission).
 
 ## Credits

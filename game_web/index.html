@@ -34,6 +34,7 @@
       <div id="gesture-cue"></div>
       <div id="cast-name"></div>
       <div id="combo" aria-hidden="true"><b class="num">0</b><span>SHATTERED</span></div>
+      <div id="fps" class="hidden" aria-hidden="true"></div>
       <div id="hints">
         <span><b>V</b> view</span>
         <span><b>B</b> black hole</span>
@@ -82,6 +83,31 @@
           </div>
         </div>
 
+        <div class="title-fold" id="settings-fold" aria-hidden="true">
+          <div class="title-fold-inner">
+            <div class="settings">
+              <div class="set-row">
+                <span class="hand-title">Graphics</span>
+                <div class="mood-pills" id="quality-pills" role="radiogroup" aria-label="Graphics quality">
+                  <button type="button" data-q="auto">Auto</button>
+                  <button type="button" data-q="low">Low</button>
+                  <button type="button" data-q="medium">Medium</button>
+                  <button type="button" data-q="high">High</button>
+                  <button type="button" data-q="ultra">Ultra</button>
+                </div>
+              </div>
+              <p class="set-note" id="quality-note"></p>
+              <label class="set-row"><span class="hand-title">Resolution</span><input type="range" id="set-scale" min="50" max="100" step="5" /><output id="set-scale-out"></output></label>
+              <label class="set-row"><span class="hand-title">Show FPS</span><input type="checkbox" id="set-fps" /></label>
+              <label class="set-row"><span class="hand-title">Master volume</span><input type="range" id="set-master" min="0" max="100" step="5" /><output id="set-master-out"></output></label>
+              <label class="set-row"><span class="hand-title">Effects</span><input type="range" id="set-effects" min="0" max="100" step="5" /><output id="set-effects-out"></output></label>
+              <label class="set-row"><span class="hand-title">Music &amp; ambience</span><input type="range" id="set-music" min="0" max="100" step="5" /><output id="set-music-out"></output></label>
+              <label class="set-row"><span class="hand-title">Mouse sensitivity</span><input type="range" id="set-sens" min="30" max="250" step="10" /><output id="set-sens-out"></output></label>
+              <button type="button" class="ghost" id="set-reset">Reset to defaults</button>
+            </div>
+          </div>
+        </div>
+
         <div class="title-kicker">Hand-Tracked Arcane Sandbox</div>
         <h1>WIZARD</h1>
         <p class="sub">Raise your hand to slow time, shear sheep, shatter ancient ruins, and hurl a blazing sun over the valley.</p>
@@ -90,6 +116,7 @@
           <button id="play-hand" class="primary">Play with hand tracking</button>
           <button id="play-mouse">Play with mouse &amp; keys</button>
           <button id="toggle-controls" type="button" class="ghost" aria-expanded="false">Spells &amp; gestures</button>
+          <button id="toggle-settings" type="button" class="ghost" aria-expanded="false">Settings</button>
         </div>
 
         <div class="title-meta">

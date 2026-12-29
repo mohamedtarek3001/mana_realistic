@@ -358,6 +358,8 @@ const PALETTE = [srgb(0.25, 0.43, 0.86), srgb(0.48, 0.54, 0.95), srgb(0.48, 0.69
 export interface Meadow {
   group: THREE.Group;
   setPlanet(planet: 'meadow' | 'mars' | 'aether'): void;
+  /** Draw this fraction (0..1) of grass and flowers; blades are randomly placed, so any prefix is evenly spread. */
+  setDensity(k: number): void;
 }
 
 const PLANET_GRASS: Record<'meadow' | 'mars' | 'aether', {
@@ -418,6 +420,13 @@ export function createMeadow(heightTexture: THREE.Texture, shared: FieldUniforms
       grassUniforms.uTipB.value.copy(p.tipB);
       grassUniforms.uTipC.value.copy(p.tipC);
       flowerPaletteUniform.value = p.flowers;
+    },
+    setDensity(k) {
+      const f = Math.min(1, Math.max(0.05, k));
+      for (const m of [near, far, flowers]) {
+        const g = m.geometry as THREE.InstancedBufferGeometry;
+        g.instanceCount = Math.round(g.getAttribute('rnd').count * f);
+      }
     },
   };
 }

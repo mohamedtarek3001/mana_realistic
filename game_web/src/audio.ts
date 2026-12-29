@@ -88,6 +88,8 @@ export class Sfx {
   private noise!: AudioBuffer;
   private listener: THREE.Vector3 | null = null;
   private _muted = readMuted();
+  /** Player volume multipliers (settings menu). */
+  private vol = { master: 1, effects: 1, music: 1 };
 
   /** Raw file bytes, fetched at construction (no AudioContext needed). */
   private raw = new Map<string, Promise<ArrayBuffer | null>>();
@@ -116,11 +118,22 @@ export class Sfx {
     if (this.ctx) {
       const t = this.ctx.currentTime;
       this.master.gain.cancelScheduledValues(t);
-      this.master.gain.setTargetAtTime(m ? 0 : MASTER_GAIN, t, 0.04);
+      this.master.gain.setTargetAtTime(m ? 0 : MASTER_GAIN * this.vol.master, t, 0.04);
     }
   }
 
   toggleMute(): void { this.muted = !this._muted; }
+
+  /** Master, effects, and music/ambience levels, each 0..1 (1 = the game's normal mix). */
+  setVolumes(master: number, effects: number, music: number): void {
+    this.vol = { master, effects, music };
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this._muted ? 0 : MASTER_GAIN * master, t, 0.05);
+    this.sfxBus.gain.setTargetAtTime(effects, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(MUSIC_GAIN * music, t, 0.05);
+    this.ambienceBus.gain.setTargetAtTime(AMBIENCE_GAIN * music, t, 0.05);
+  }
 
   /** Call from a user gesture: creates the AudioContext, decodes, starts loops. */
   unlock(): void {
@@ -135,15 +148,16 @@ export class Sfx {
     comp.attack.value = 0.003;
     comp.release.value = 0.25;
     this.master = ctx.createGain();
-    this.master.gain.value = this._muted ? 0 : MASTER_GAIN;
+    this.master.gain.value = this._muted ? 0 : MASTER_GAIN * this.vol.master;
     this.master.connect(comp).connect(ctx.destination);
     this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = this.vol.effects;
     this.sfxBus.connect(this.master);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = MUSIC_GAIN;
+    this.musicBus.gain.value = MUSIC_GAIN * this.vol.music;
     this.musicBus.connect(this.master);
     this.ambienceBus = ctx.createGain();
-    this.ambienceBus.gain.value = AMBIENCE_GAIN;
+    this.ambienceBus.gain.value = AMBIENCE_GAIN * this.vol.music;
     this.ambienceBus.connect(this.master);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);

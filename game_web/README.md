@@ -76,6 +76,14 @@ WASD to move, Shift to run, Space to jump, V switches first and third person (wi
 
 Movement has momentum (speed builds into a sprint, brakes firmly, turns around fast) and the wizard leans into turns. Space again in mid-air for a magic double jump; tap Space for a short hop or hold it for full height. Jumps still count just after running off a ledge and when pressed just before landing. Left Alt (or double-tap W/A/S/D) dashes, once more in mid-air, with a 0.75 s cooldown. Hard landings kick up dust and dip the camera.
 
+**Flying:** Tab takes off or stops flying.
+- W/S fly toward or away from where you look. A view within about 11° of level flies level.
+- A/D strafe, Space climbs, Shift flies fast (22 m/s instead of 10).
+- Alt (or double-tap W/A/S/D) boosts along the view.
+- Fly into the ground to land. Stopping in mid-air drifts down slowly.
+- With hand tracking, pinch the movement hand twice quickly to take off or land. The joystick steers as usual; while flying, pull the pinch toward the camera to climb and push it away to sink.
+- Flight tops out 90 m above the ground. Zenith charged in flight never pulls you lower.
+
 ### Settings
 
 **Settings** on the title screen (Esc in game) holds:

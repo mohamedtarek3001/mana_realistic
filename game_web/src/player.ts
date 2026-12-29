@@ -35,6 +35,13 @@ const DASH_TIME = 0.2;
 const DASH_COOLDOWN = 0.75;
 const DOUBLE_TAP = 0.25;
 const DASH_KEYS = ['AltLeft', 'AltRight'];
+/** Free flight (Tab, or double-pinch the movement hand). */
+const FLY = 10;
+const FLY_FAST = 22;
+const FLY_CLIMB = 8;
+const FLY_BOOST = 16;
+/** Highest you can fly above the ground. */
+const FLY_CEILING = 90;
 
 const UPPER = /spine00[23]|neck|head|shoulder|upper_arm|forearm|hand|f_|thumb/i;
 
@@ -59,8 +66,8 @@ export class Player {
   readonly position = new THREE.Vector3(SPAWN_X, heightAt(SPAWN_X, SPAWN_Z) + 1.2, SPAWN_Z);
   readonly velocity = new THREE.Vector3();
   yaw = 0;
-  /** Movement from the hand (strafe right, forward), each -1..1. */
-  handMove = { strafe: 0, forward: 0 };
+  /** Movement from the hand (strafe right, forward), each -1..1; lift is the climb rate while flying. */
+  handMove = { strafe: 0, forward: 0, lift: 0 };
   /** View turn rates from the hand, rad/s (yaw left, pitch up). */
   handLook = { yaw: 0, pitch: 0 };
   /** Mouse look multiplier (settings menu). */
@@ -108,6 +115,12 @@ export class Player {
   landKick = 0;
   /** True while rising/hovering to charge Zenith. */
   levitating = false;
+  /** Free flight: no gravity, move where you look, land by touching down. */
+  flying = false;
+  onFlight: ((flying: boolean, pos: THREE.Vector3) => void) | null = null;
+  private flyStart = 0;
+  /** Zenith charged in flight keeps at least this height. */
+  private levitateFloor = -Infinity;
   private levitateHeight = 0;
   private featherFallUntil = 0;
   private chargingZenith = false;
@@ -337,6 +350,7 @@ export class Player {
   setZenithCharge(charge: number): void {
     const active = charge > 0.02;
     if (active && !this.levitating) {
+      this.levitateFloor = this.flying ? this.position.y : -Infinity;
       this.levitateHeight = Math.max(this.position.y, heightAt(this.position.x, this.position.z) + 1.5);
     } else if (!active && this.levitating) {
       this.featherFallUntil = Math.max(this.featherFallUntil, this.time + 2.6);
@@ -344,9 +358,34 @@ export class Player {
     this.levitating = active;
     this.chargingZenith = active;
     if (active) {
-      this.levitateHeight = heightAt(this.position.x, this.position.z) + 3.2 + charge * 13.5;
+      this.levitateHeight = Math.max(this.levitateFloor, heightAt(this.position.x, this.position.z) + 3.2 + charge * 13.5);
       this.staffGlowCol.setHex(SPELL_HEX.zenith);
     }
+  }
+
+  /** Take off or stop flying (stopping in the air drifts down under feather fall). */
+  setFlying(on: boolean): void {
+    if (on === this.flying) return;
+    this.flying = on;
+    if (on) {
+      this.flyStart = this.time;
+      if (this.grounded) this.velocity.y = Math.max(this.velocity.y, 6.5);
+      this.grounded = false;
+      this.wasGrounded = false;
+      this.jumpHeld = false;
+      this.jumpBufferedAt = -1;
+      this.dashUntil = 0;
+    } else if (!this.grounded) {
+      this.featherFallUntil = Math.max(this.featherFallUntil, this.time + 1.4);
+    }
+    this.onFlight?.(on, this.feet());
+  }
+
+  toggleFlight(): void { this.setFlying(!this.flying); }
+
+  /** Where the camera looks, as a unit vector. */
+  private lookDir(out = new THREE.Vector3()): THREE.Vector3 {
+    return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
   }
 
   setStaffSpell(spell: SpellKind | null): void {
@@ -392,6 +431,15 @@ export class Player {
     }
     if (!dir && DASH_KEYS.some((k) => input.wasPressed(k))) dir = wish.lengthSq() > 0.02 ? wish.clone() : f.clone();
     if (!dir || this.levitating || this.time < this.dashReadyAt) return;
+    if (this.flying) {
+      // In flight a dash is a boost along the view (or the double-tapped direction).
+      const boost = DASH_KEYS.some((k) => input.wasPressed(k)) ? this.lookDir() : dir.normalize();
+      this.velocity.addScaledVector(boost, FLY_BOOST);
+      this.dashReadyAt = this.time + DASH_COOLDOWN;
+      this.dashKick = 1;
+      this.onDash?.(this.feet(), boost.clone().setY(0).normalize());
+      return;
+    }
     if (!this.grounded && this.airDashUsed) return;
     if (!this.grounded) this.airDashUsed = true;
     this.dashDir.copy(dir.setY(0).normalize());
@@ -440,13 +488,34 @@ export class Player {
     const strafeInput = (input?.keys.has('KeyD') ? 1 : 0) - (input?.keys.has('KeyA') ? 1 : 0) + this.handMove.strafe;
     this.strafeRoll = this.reducedMotion.matches ? 0 : damp(this.strafeRoll, -strafeInput * 0.022, 8, dt);
     // Top speed builds into a sprint and settles back, instead of snapping between walk and run.
-    const targetSpeed = this.levitating ? WALK * 1.15 : run ? RUN : WALK;
+    const targetSpeed = this.levitating ? WALK * 1.15 : this.flying ? (run ? FLY_FAST : FLY) : run ? RUN : WALK;
     this.moveSpeed = damp(this.moveSpeed, targetSpeed, targetSpeed > this.moveSpeed ? 2.6 : 5, dt);
     const speed = this.moveSpeed;
 
+    if (input?.wasPressed('Tab')) this.toggleFlight();
     if (input) this.tryDash(input, wish, f, r);
     const dashing = this.time < this.dashUntil;
-    if (dashing) {
+    const soaring = this.flying && !this.levitating;
+    if (soaring) {
+      // Fly where you look: forward follows the view's pitch, strafe stays level, Space (or the hand) climbs.
+      const fwd = (input?.keys.has('KeyW') ? 1 : 0) - (input?.keys.has('KeyS') ? 1 : 0) + this.handMove.forward;
+      const side = (input?.keys.has('KeyD') ? 1 : 0) - (input?.keys.has('KeyA') ? 1 : 0) + this.handMove.strafe;
+      const climb = (input?.keys.has('Space') ? 1 : 0) + this.handMove.lift;
+      // A view within ~11° of level flies level (the resting camera looks slightly down).
+      const p = Math.sign(this.pitch) * Math.max(0, Math.abs(this.pitch) - 0.2) * (Math.PI / 2) / (Math.PI / 2 - 0.2);
+      const look = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(p), Math.sin(p), -Math.cos(this.yaw) * Math.cos(p));
+      const want = look.multiplyScalar(fwd).addScaledVector(r, side);
+      if (want.lengthSq() > 1) want.normalize();
+      want.multiplyScalar(speed);
+      want.y = clamp(want.y + climb * FLY_CLIMB, -FLY_FAST, FLY_FAST);
+      // Idle: a gentle hover bob.
+      if (Math.abs(fwd) + Math.abs(side) + Math.abs(climb) < 0.05) want.y += Math.sin(this.time * 2.4) * 0.35;
+      if (this.feet().y - heightAt(this.position.x, this.position.z) > FLY_CEILING) want.y = Math.min(want.y, -1);
+      const k = want.lengthSq() > 0.5 ? 3.4 : 2.2;
+      this.velocity.x = damp(this.velocity.x, want.x, k, dt);
+      this.velocity.y = damp(this.velocity.y, want.y, k, dt);
+      this.velocity.z = damp(this.velocity.z, want.z, k, dt);
+    } else if (dashing) {
       // Burst that eases out, so the dash blends back into normal running.
       const k = (this.dashUntil - this.time) / DASH_TIME;
       const s = speed + (DASH_SPEED - speed) * Math.min(1, k * 1.6);
@@ -472,6 +541,9 @@ export class Player {
       this.velocity.y = damp(this.velocity.y, (targetY - this.position.y) * 3.8, 6, dt);
       this.grounded = false;
       this.jumpHeld = false;
+    } else if (soaring) {
+      this.jumpHeld = false;
+      this.jumpBufferedAt = -1;
     } else if (wantJump && (this.grounded || this.sinceGrounded < COYOTE)) {
       this.jump(JUMP, false);
     } else if (this.grounded) {
@@ -515,7 +587,10 @@ export class Player {
     const minGroundY = heightAt(this.position.x, this.position.z) + HALF_HEIGHT + RADIUS - 0.15;
     if (this.position.y < minGroundY - 2) this.position.y = minGroundY + 0.35;
     this.body.setNextKinematicTranslation(this.position);
-    this.grounded = !this.levitating && this.controller.computedGrounded();
+    const touching = !this.levitating && this.controller.computedGrounded();
+    // Flying into the ground lands (not right after taking off, and not while climbing).
+    if (this.flying && touching && this.time - this.flyStart > 0.5 && this.velocity.y <= 0.5) this.setFlying(false);
+    this.grounded = touching && !this.flying;
     if (this.grounded && !this.wasGrounded) {
       const impact = clamp(this.fallSpeed / 16, 0, 1.4);
       this.landKick = clamp(0.35 + impact * 0.75, 0, 1);
@@ -543,10 +618,17 @@ export class Player {
     const hx = this.velocity.x, hz = this.velocity.z;
     const accelAlong = dt > 0 ? ((Math.hypot(hx, hz) - this.prevHoriz.length()) / dt) : 0;
     this.prevHoriz.set(hx, hz);
-    const calm = this.reducedMotion.matches || !this.grounded && !dashing;
+    const calm = this.reducedMotion.matches || !this.grounded && !dashing && !soaring;
     const hs = Math.hypot(hx, hz);
-    this.lean = damp(this.lean, calm ? 0 : clamp(-delta * 0.32 * Math.min(1, hs / RUN), -0.2, 0.2), 9, dt);
-    this.pitchLean = damp(this.pitchLean, calm ? 0 : clamp(accelAlong * 0.012 + (dashing ? 0.16 : 0), -0.1, 0.2), 8, dt);
+    if (soaring && !this.reducedMotion.matches) {
+      // Superhero pose: tip forward with speed and bank hard into turns.
+      const k = Math.min(1, this.velocity.length() / FLY_FAST);
+      this.lean = damp(this.lean, clamp(-delta * 0.7 * Math.min(1, hs / FLY), -0.5, 0.5), 6, dt);
+      this.pitchLean = damp(this.pitchLean, k * 0.75 - clamp(this.velocity.y / FLY_FAST, -0.4, 0.4) * 0.5 * k, 4, dt);
+    } else {
+      this.lean = damp(this.lean, calm ? 0 : clamp(-delta * 0.32 * Math.min(1, hs / RUN), -0.2, 0.2), 9, dt);
+      this.pitchLean = damp(this.pitchLean, calm ? 0 : clamp(accelAlong * 0.012 + (dashing ? 0.16 : 0), -0.1, 0.2), 8, dt);
+    }
     if (this.model) { this.model.rotation.z = this.lean; this.model.rotation.x = this.pitchLean; }
     this.dashKick = damp(this.dashKick, 0, 5.5, dt);
 
@@ -561,7 +643,7 @@ export class Player {
       this.staffHaloMat.color.copy(this.crystalMat.emissive).multiplyScalar(2.6);
     }
     if (this.levitateRing) {
-      const ringAlpha = damp(this.levitateRingMat.opacity, this.levitating ? 0.88 : this.time < this.featherFallUntil && !this.grounded ? 0.35 : 0, 7, dt);
+      const ringAlpha = damp(this.levitateRingMat.opacity, this.levitating ? 0.88 : this.flying ? 0.55 : this.time < this.featherFallUntil && !this.grounded ? 0.35 : 0, 7, dt);
       this.levitateRingMat.opacity = ringAlpha;
       this.levitateRing.visible = ringAlpha > 0.02;
       this.levitateRing.rotation.z += dt * 2.4;
@@ -607,7 +689,7 @@ export class Player {
 
     const pivot = this.feet().add(new THREE.Vector3(0, 1.62, 0)).addScaledVector(right, this.levitating ? 0.25 : 0.6);
     // Pull back dramatically in third person during Zenith levitation so the blazing sun frames the scene!
-    let dist = (this.levitating ? 6.8 : 4.3) + this.travelLens * 0.45 + this.dashKick * 0.6;
+    let dist = (this.levitating ? 6.8 : this.flying ? 5.6 : 4.3) + this.travelLens * 0.45 + this.dashKick * 0.6;
     const ray = new RAPIER.Ray(pivot, { x: -dir.x, y: -dir.y, z: -dir.z });
     const hit = this.physics.world.castRay(ray, dist + 0.3, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
     if (hit) dist = Math.max(0.8, hit.timeOfImpact - 0.3);

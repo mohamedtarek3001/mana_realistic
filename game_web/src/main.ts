@@ -163,6 +163,23 @@ async function main(): Promise<void> {
     fx.dust(at, 0.7 + impact * 0.9, Math.round(4 + impact * 12));
     if (impact > 0.75) fx.shake(Math.min(0.5, (impact - 0.6) * 0.5));
   };
+  const hintFly = $('hint-fly');
+  player.onFlight = (flying, at) => {
+    hintFly.innerHTML = flying ? '<b>Tab</b> land' : '<b>Tab</b> fly';
+    hintFly.classList.toggle('on', flying);
+    if (flying) {
+      fx.ring(at, new THREE.Vector3(0, 1, 0), new THREE.Color(1.5, 1.8, 3.2), 0.4, 3.2, 0.5, 0.16);
+      fx.sparks(at, new THREE.Color(1.4, 1.7, 3), 18, 4.5, 0.22, -1);
+      fx.dust(at, 1.2, 10);
+      fx.punch(0.25, 0.4, 0, 0.05);
+      sfx.whoosh(0.5, 380, 1500, 0.4);
+      hud.banner('Flight', '#8fd8ff');
+    } else {
+      sfx.whoosh(0.3, 1100, 420, 0.25);
+      hud.banner('Landed', '#c9ecff');
+    }
+  };
+  let flyTrail = 0;
 
   // ---- Interplanetary Black Hole Warp (3 distinct worlds!) -----------------
   const PLANET_ORDER: PlanetId[] = ['meadow', 'mars', 'aether'];
@@ -776,11 +793,14 @@ async function main(): Promise<void> {
 
     tracker.poll();
     if (calib.active) { calib.tick(tMs); renderCalib(tMs); }
+    steer.flying = player.flying;
     if (playing && handMode) steer.update(tracker.other, tMs, dt);
-    else if (steer.mode !== 'idle' || steer.forward || steer.yawRate) steer.reset();
+    else if (steer.mode !== 'idle' || steer.forward || steer.yawRate || steer.lift) steer.reset();
     if (steer.mode === 'grab') lastSteerGrabMs = tMs;
+    if (steer.takeDoubleTap() && playing && !calib.active) player.toggleFlight();
     player.handMove.strafe = steer.strafe;
     player.handMove.forward = steer.forward;
+    player.handMove.lift = steer.lift;
     player.handLook.yaw = steer.yawRate;
     player.handLook.pitch = steer.pitchRate;
     if (playing) {
@@ -915,6 +935,15 @@ async function main(): Promise<void> {
 
     // Player moves in real-ish time during precision Cleave aim (only world slows!).
     player.update(drawingCut ? dt * 0.45 : gdt, playing ? input : null, playing && input.locked);
+    if (player.flying) {
+      // A faint arcane trail behind a fast flight.
+      const v = player.velocity.length();
+      flyTrail -= dt;
+      if (v > 9 && flyTrail <= 0) {
+        flyTrail = 0.05;
+        fx.sparks(player.feet().addScaledVector(player.velocity, -0.04), new THREE.Color(1.2, 1.5, 2.8), 2, 1.2, 0.16, 0);
+      }
+    }
     physics.step(gdt, () => {});
     props.update(gdt, player.position);
     chunks.update(gdt);

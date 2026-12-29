@@ -60,6 +60,19 @@ class LandmarkFilter {
 }
 
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+/** Bundled copy (tools/copy-mediapipe.mjs), so the game and the desktop app track hands offline. */
+const LOCAL_MODEL = 'mediapipe/hand_landmarker.task';
+
+async function handModel(): Promise<{ modelAssetBuffer: Uint8Array } | { modelAssetPath: string }> {
+  try {
+    const r = await fetch(new URL(LOCAL_MODEL, document.baseURI));
+    // The dev server answers missing files with index.html, so check it is really the model.
+    if (r.ok && !(r.headers.get('content-type') ?? '').includes('text/html')) {
+      return { modelAssetBuffer: new Uint8Array(await r.arrayBuffer()) };
+    }
+  } catch { /* fall back to the hosted model */ }
+  return { modelAssetPath: MODEL_URL };
+}
 
 export interface HandFrame {
   /** Time of the video frame, ms. */
@@ -177,8 +190,9 @@ export class HandTracker {
       this.video.srcObject = stream;
       await this.video.play();
       const fileset = await FilesetResolver.forVisionTasks(new URL('mediapipe/wasm', document.baseURI).href.replace(/\/$/, ''));
+      const model = await handModel();
       const options = (delegate: 'GPU' | 'CPU') => ({
-        baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        baseOptions: { ...model, delegate },
         runningMode: 'VIDEO' as const,
         numHands: 2,
         minHandDetectionConfidence: 0.55, // fewer phantom hands from faces & clutter

@@ -13,6 +13,22 @@ npm run dev
 
 Open http://localhost:8793, pick **Play with hand tracking**, and allow the camera.
 
+`npm install` also downloads the MediaPipe hand model into `public/mediapipe/`, so hand tracking works offline. If that download fails, the game loads the model online instead.
+
+### Windows desktop app
+
+```bash
+npm run desktop    # build and run the game in its own window
+npm run dist:win   # build the installer and portable exe into release/
+```
+
+`release/ManaRealistic-Setup-<version>.exe` installs the game with a Start-menu entry; `release/ManaRealistic-Portable-<version>.exe` runs without installing. Both run fully offline. The app:
+- prefers the discrete GPU
+- grants the webcam without a prompt
+- starts maximized; F11 toggles fullscreen and Ctrl+Shift+I opens DevTools
+
+The exes are unsigned, so Windows SmartScreen may ask you to confirm (More info → Run anyway).
+
 ## Spells
 
 | Spell | Gesture | Key |
@@ -73,6 +89,7 @@ Tracking follows only your right hand, so the other one can hold a mic. If your 
 - `src/world/ground.ts`: craters. The terrain mesh, its colours, the grass field and a tiled physics collider are updated in place.
 - `src/world/`: the valley. `terrain.ts` (spawn rise, stream channel, paths, ground colour), `grass.ts` (instanced grass and flower drifts that wrap around the camera), `sky.ts` (painted sky dome, clouds, haze, far mountains, lights), `water.ts` (the stream), `nature.ts` and `scatter.ts` (Quaternius trees, bushes, flowers and rocks), `town.ts` (cottage, stone house, stone tower and well).
 - `src/fx/`: particles, screen shake, hitstop, bloom and the impact pass.
+- `desktop/main.cjs`: the Electron shell for the Windows app (serves `dist/` from `app://`, GPU flags, camera permission).
 
 ## Credits
 

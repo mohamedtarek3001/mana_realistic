@@ -5,12 +5,35 @@
   "type": "module",
   "description": "A wizard game you play with your hand: webcam hand tracking casts spells in a Three.js world.",
   "license": "MIT",
+  "author": "Mana Realistic",
+  "main": "desktop/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "postinstall": "node tools/copy-mediapipe.mjs"
+    "postinstall": "node tools/copy-mediapipe.mjs",
+    "desktop": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "com.manarealistic.game",
+    "productName": "Mana Realistic",
+    "publish": null,
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "desktop/**/*", "package.json", "!node_modules/**/*"],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "ManaRealistic-Setup-${version}.${ext}"
+    },
+    "portable": { "artifactName": "ManaRealistic-Portable-${version}.${ext}" }
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
@@ -19,6 +42,8 @@
   },
   "devDependencies": {
     "@types/three": "0.187.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "typescript": "7.0.2",
     "vite": "8.4.0"
   }
